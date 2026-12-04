@@ -123,6 +123,7 @@ Kévin Boissonneault     KABoissonneault
 Lethosor                lethosor
 LordGolias              LordGolias
 Magnus Anderson         magnus-ISU
+Marcus Penate           marcuspenate
 Mark Nielson            pseudodragon
 Mason11987              Mason11987
 Matt Regul              mattregul

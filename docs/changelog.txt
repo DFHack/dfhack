@@ -69,6 +69,7 @@ Template for new versions:
 ## Documentation
 
 ## API
+- ``Gui::clearFocusStringCache``: now exported, so plugins that change the UI state focus strings are computed from can refresh them
 
 ## Lua
 

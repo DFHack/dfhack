@@ -234,13 +234,28 @@ void LuaWrapper::push_object_internal(lua_State *state, const type_identity *typ
     }
 
     /*
-     * Resolve metatable by identity, and push the object
+     * Resolve metatable by identity, and push the object.
+     *
+     * Fast path: identity -> metatable mappings are mirrored directly
+     * in the registry under the identity pointer, so a single rawgetp
+     * suffices for types that have been pushed before (this is the
+     * common case for e.g. bulk vector materialization).
      */
 
-    lua_pushlightuserdata(state, const_cast<type_identity*>(type)); // () -> type
+    lua_rawgetp(state, LUA_REGISTRYINDEX, type);
+    if (lua_isnil(state, -1))
+    {
+        lua_pop(state, 1);
 
-    if (!LookupTypeInfo(state, in_method)) // type -> metatable?
-        BuildTypeMetatable(state, type); // () -> metatable
+        lua_pushlightuserdata(state, const_cast<type_identity*>(type)); // () -> type
+
+        if (!LookupTypeInfo(state, in_method)) // type -> metatable?
+            BuildTypeMetatable(state, type); // () -> metatable
+
+        lua_pushlightuserdata(state, const_cast<type_identity*>(type));
+        lua_pushvalue(state, -2);
+        lua_rawset(state, LUA_REGISTRYINDEX); // registry[type] = metatable
+    }
 
     push_object_ref(state, ptr); // metatable -> userdata
 }

@@ -28,6 +28,8 @@ distribution.
 #include <vector>
 #include <map>
 #include <mutex>
+#include <atomic>
+#include <cstdint>
 
 #include "MemAccess.h"
 #include "Core.h"
@@ -147,6 +149,11 @@ bool compound_identity::is_equivalent(const compound_identity* other) const
 }
 
 static std::mutex *known_mutex = NULL;
+
+// Bumped whenever an entry is removed from virtual_identity::known, so
+// that the per-thread memo in virtual_identity::find(void*) below can't
+// hand out a stale identity pointer.
+static std::atomic<uint64_t> known_erase_generation{0};
 
 void compound_identity::Init(Core *core)
 {
@@ -314,13 +321,16 @@ decltype(virtual_identity::interpose_list_map) virtual_identity::interpose_list_
 
 void virtual_identity::ensure_virtual_identity_init()
 {
-    static std::once_flag virtual_identity_init_flag;
-    std::call_once(virtual_identity_init_flag, []() {
+    // Magic static: on the steady-state path this is just a guard check,
+    // cheaper than std::call_once on this hot path.
+    static bool initialized = []() {
         name_lookup = new (std::remove_pointer<decltype(name_lookup)>::type)();
         known = new (std::remove_pointer<decltype(known)>::type)();
         vtable_ptr_map = new (std::remove_pointer<decltype(vtable_ptr_map)>::type)();
         interpose_list_map = new (std::remove_pointer<decltype(interpose_list_map)>::type)();
-    });
+        return true;
+    }();
+    (void)initialized;
 }
 
 virtual_identity::virtual_identity(size_t size, const TAllocateFn alloc,
@@ -350,10 +360,16 @@ virtual_identity::~virtual_identity()
     // Remove global lookup table entries if we're from a plugin
     if (is_plugin)
     {
-        (*name_lookup).erase(getOriginalName());
+        if (known_mutex)
+        {
+            std::lock_guard<std::mutex> lock(*known_mutex);
+            (*name_lookup).erase(getOriginalName());
 
-        if (vtable_ptr())
-            (*known).erase(vtable_ptr());
+            if (vtable_ptr())
+                (*known).erase(vtable_ptr());
+        }
+
+        known_erase_generation.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
@@ -391,6 +407,21 @@ const virtual_identity *virtual_identity::find(void *vtable)
     if (!vtable || !known_mutex)
         return nullptr;
 
+    // Bulk materialization (e.g. vectors of homogeneous df objects)
+    // repeats the same vtable lookup; memoize the last hit per thread
+    // and skip the map lock entirely. `known` is only appended to after
+    // init except that plugin identities are removed by the destructor
+    // above, so the memo is validated by a generation counter.
+    static thread_local struct {
+        void *vtable;
+        const virtual_identity *identity;
+        uint64_t generation;
+    } last_hit = { nullptr, nullptr, 0 };
+
+    uint64_t gen = known_erase_generation.load(std::memory_order_relaxed);
+    if (vtable == last_hit.vtable && gen == last_hit.generation)
+        return last_hit.identity;
+
     ensure_virtual_identity_init();
 
     // Actually, a reader/writer lock would be sufficient,
@@ -399,7 +430,10 @@ const virtual_identity *virtual_identity::find(void *vtable)
 
     auto it = (*known).find(vtable);
     if (it != (*known).end())
+    {
+        last_hit = { vtable, it->second, gen };
         return it->second;
+    }
 
     // If using a reader/writer lock, re-grab as write here, and recheck
     Core &core = Core::getInstance();

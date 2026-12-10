@@ -1073,7 +1073,7 @@ bool Maps::ReadGeology(vector<vector<int16_t> > *layer_mats, vector<df::coord2d>
     return true;
 }
 
-uint16_t Maps::getWalkableGroup(df::coord pos) {
+uint32_t Maps::getWalkableGroup(df::coord pos) {
     auto block = getTileBlock(pos);
     return block ? index_tile(block->walkable, pos) : 0;
 }

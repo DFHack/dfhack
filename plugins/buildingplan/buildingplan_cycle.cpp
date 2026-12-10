@@ -47,7 +47,7 @@ struct BadFlags {
 };
 
 // cache of walkability groups that have citizens in them
-static std::unordered_set<uint16_t> accessible_walkability_groups;
+static std::unordered_set<uint32_t> accessible_walkability_groups;
 
 void update_walkability_groups(){
 
@@ -75,7 +75,7 @@ void update_walkability_groups(){
 // as a citizen or resident
 static bool isAccessible(color_ostream& out, df::item* item) {
     df::coord item_pos = Items::getPosition(item);
-    uint16_t walkability_group = Maps::getWalkableGroup(item_pos);
+    uint32_t walkability_group = Maps::getWalkableGroup(item_pos);
     bool is_walkable = accessible_walkability_groups.contains(walkability_group);
     TRACE(cycle, out).print("item {} in walkability_group {} at ({},{},{}) is {}accessible from job site\n",
         item->id, walkability_group, item_pos.x, item_pos.y, item_pos.z, is_walkable ? "(probably) " : "not ");

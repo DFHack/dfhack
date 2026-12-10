@@ -155,7 +155,7 @@ static bool get_depot_coords(color_ostream &out, unordered_set<df::coord> * depo
     return !depot_coords->empty();
 }
 
-static bool get_pathability_groups(color_ostream &out, unordered_set<uint16_t> * depot_pathability_groups,
+static bool get_pathability_groups(color_ostream &out, unordered_set<uint32_t> * depot_pathability_groups,
     const unordered_set<df::coord> & depot_coords)
 {
     CHECK_NULL_POINTER(depot_pathability_groups);
@@ -173,7 +173,7 @@ static bool get_pathability_groups(color_ostream &out, unordered_set<uint16_t> *
 // if entry_tiles is given, it is filled with the surface edge tiles that match one of the given
 // depot pathability groups. If entry_tiles is NULL, just returns true if such a tile is found.
 // returns false if no tiles are found
-static bool get_entry_tiles(unordered_set<df::coord> * entry_tiles, const unordered_set<uint16_t> & depot_pathability_groups) {
+static bool get_entry_tiles(unordered_set<df::coord> * entry_tiles, const unordered_set<uint32_t> & depot_pathability_groups) {
     auto & edge = plotinfo->map_edge;
     size_t num_edge_tiles = edge.surface_x.size();
     uint32_t count_x, count_y, count_z;
@@ -201,20 +201,20 @@ static bool getDepotAccessibleByAnimals(color_ostream &out) {
     unordered_set<df::coord> depot_coords;
     if (!get_depot_coords(out, &depot_coords))
         return false;
-    unordered_set<uint16_t> depot_pathability_groups;
+    unordered_set<uint32_t> depot_pathability_groups;
     if (!get_pathability_groups(out, &depot_pathability_groups, depot_coords))
         return false;
     return get_entry_tiles(NULL, depot_pathability_groups);
 }
 
 struct FloodCtx {
-    uint16_t wgroup;
+    uint32_t wgroup;
     unordered_set<df::coord> & wagon_path;
     unordered_set<df::coord> seen; // contains tiles that should not be added to search_edge
     stack<df::coord> search_edge;  // contains tiles that can be successfully moved into
     const unordered_set<df::coord> & entry_tiles;
 
-    FloodCtx(uint16_t wgroup, unordered_set<df::coord> & wagon_path, const unordered_set<df::coord> & entry_tiles)
+    FloodCtx(uint32_t wgroup, unordered_set<df::coord> & wagon_path, const unordered_set<df::coord> & entry_tiles)
         : wgroup(wgroup), wagon_path(wagon_path), entry_tiles(entry_tiles) {}
 };
 
@@ -416,7 +416,7 @@ static bool getDepotAccessibleByWagons(color_ostream &out, bool cache_scan_for_p
     unordered_set<df::coord> depot_coords;
     if (!get_depot_coords(out, &depot_coords))
         return false;
-    unordered_set<uint16_t> depot_pathability_groups;
+    unordered_set<uint32_t> depot_pathability_groups;
     if (!get_pathability_groups(out, &depot_pathability_groups, depot_coords))
         return false;
     if (!get_entry_tiles(&entry_tiles, depot_pathability_groups))

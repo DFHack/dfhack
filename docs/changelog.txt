@@ -69,6 +69,7 @@ Template for new versions:
 ## Documentation
 
 ## API
+- ``Maps::getWalkableGroup``/``dfhack.maps.getWalkableGroup``: return type widened to ``uint32_t`` to match the game's 32-bit walkability group field; group ids above 65535 were previously truncated to 16 bits
 
 ## Lua
 

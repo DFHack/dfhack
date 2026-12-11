@@ -479,7 +479,9 @@ static void field_reference(lua_State *state, const struct_field_info *field, vo
     {
         case struct_field_info::PRIMITIVE:
         case struct_field_info::SUBSTRUCT:
-            push_object_internal(state, field->type, ptr);
+            // Field refs are mutated below, so they must not come from
+            // the shared ref cache.
+            push_object_internal(state, field->type, ptr, true, false);
             get_object_ref_header(state, -1)->field_info = field;
             return;
 
@@ -565,6 +567,14 @@ static int meta_struct_index(lua_State *state)
         auto struct_type = (struct_identity*)get_object_identity(state, 1, "read", false);
         if (auto tag_field = find_union_tag(struct_type, field))
         {
+            // The produced ref may be shared via the ref cache; union
+            // tag data is stored per-ref, so substitute a private copy
+            // before tagging it.
+            if (lua_isuserdata(state, -1) && lua_getmetatable(state, -1))
+            {
+                push_object_ref(state, get_object_ref(state, -2));
+                lua_replace(state, -2);
+            }
             get_object_ref_header(state, -1)->tag_ptr = ptr + tag_field->offset;
             get_object_ref_header(state, -1)->tag_identity = tag_field->type;
             get_object_ref_header(state, -1)->tag_attr = field->extra ? field->extra->union_tag_attr : nullptr;
@@ -857,7 +867,17 @@ static void attach_container_item_tagged_union(lua_State *state, int container, 
 
         auto tag_container = (container_identity*)header->tag_identity;
 
-        auto ref = get_object_ref_header(state, item);
+        // The element ref may be shared via the ref cache; union tags
+        // are stored per-ref, so substitute a private copy before
+        // tagging it.
+        int aitem = lua_absindex(state, item);
+        if (lua_isuserdata(state, aitem) && lua_getmetatable(state, aitem))
+        {
+            push_object_ref(state, get_object_ref(state, aitem));
+            lua_replace(state, aitem);
+        }
+
+        auto ref = get_object_ref_header(state, aitem);
 
         // on both msvc and gcc, vectors have the same memory layout
         auto item_type = tag_container->getItemType();

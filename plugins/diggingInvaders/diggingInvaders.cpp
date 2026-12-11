@@ -365,8 +365,8 @@ void findAndAssignInvasionJob(color_ostream& out, void* tickTime) {
         lastInvasionDigger = lastInvasionJob = -1;
 
         clearDijkstra();
-        unordered_set<uint16_t> invaderConnectivity;
-        unordered_set<uint16_t> localConnectivity;
+        unordered_set<uint32_t> invaderConnectivity;
+        unordered_set<uint32_t> localConnectivity;
 
         //find all locals and invaders
         for ( size_t a = 0; a < world->units.all.size(); a++ ) {
@@ -417,7 +417,7 @@ void findAndAssignInvasionJob(color_ostream& out, void* tickTime) {
         //if local connectivity is not disjoint from invader connectivity, no digging required
         bool overlap = false;
         for ( auto a = localConnectivity.begin(); a != localConnectivity.end(); a++ ) {
-            uint16_t conn = *a;
+            uint32_t conn = *a;
             if ( invaderConnectivity.find(conn) == invaderConnectivity.end() )
                 continue;
             overlap = true;

@@ -416,7 +416,7 @@ extern DFHACK_EXPORT int32_t addItemSpatter (df::coord pos, df::item_type i_type
 extern DFHACK_EXPORT bool RemoveBlockEvent(int32_t x, int32_t y, int32_t z, df::block_square_event *which );
 extern DFHACK_EXPORT bool RemoveBlockEvent(uint32_t x, uint32_t y, uint32_t z, df::block_square_event *which ); // TODO: deprecate me
 
-DFHACK_EXPORT uint16_t getWalkableGroup(df::coord pos);
+DFHACK_EXPORT uint32_t getWalkableGroup(df::coord pos);
 DFHACK_EXPORT bool canWalkBetween(df::coord pos1, df::coord pos2);
 DFHACK_EXPORT bool canStepBetween(df::coord pos1, df::coord pos2);
 

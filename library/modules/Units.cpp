@@ -31,6 +31,7 @@ distribution.
 #include "Types.h"
 #include "VersionInfo.h"
 
+#include "modules/Buildings.h"
 #include "modules/Items.h"
 #include "modules/Job.h"
 #include "modules/Maps.h"
@@ -42,6 +43,8 @@ distribution.
 #include "df/activity_entry.h"
 #include "df/building_cagest.h"
 #include "df/building_chainst.h"
+#include "df/building_doorst.h"
+#include "df/building_statuest.h"
 #include "df/buildingitemst.h"
 #include "df/burrow.h"
 #include "df/caste_raw.h"
@@ -790,16 +793,66 @@ bool Units::teleport(df::unit *unit, df::coord target_pos)
     if (!old_occ || !new_occ)
         return false;
 
-    if (!unit->flags3.bits.ghostly) {
+    // if the tile is impassible, don't teleport into it.
+    do {
+        // special case: ghosts can occupy any tile.
+        if (unit->flags3.bits.ghostly)
+            break;
+
         auto new_tt = Maps::getTileType(target_pos);
-        if (tileShapeBasic(tileShape(*new_tt)) == df::tiletype_shape_basic::Wall)
+        auto tt_shape = tileShape(*new_tt);
+
+        // special case: adventurers can jump into a fortification, and swimming
+        // units can enter if the fluid level is 7/7, so allow the teleport.
+        if (tt_shape == df::tiletype_shape::FORTIFICATION)
+            break;
+
+        // normal case, don't teleport into walls.
+        if (tileShapeBasic(tt_shape) == df::tiletype_shape_basic::Wall)
             return false;
 
+        // maybe there's a building on the tile?
         using namespace df::enums::tile_building_occ;
-        if (auto b = new_occ->bits.building;
-            b == Obstacle || b == Well || b == Impassable || b == Dynamic)
-        return false;
-    }
+        auto b = new_occ->bits.building;
+
+        // (for Passable and Well, the unit will fall through the tile.  that's okay.)
+        if (b == None || b == Planned || b == Passable || b == Well || b == Floored)
+            break;
+
+        // remaining are cases Obstacle, Impassable, and Dynamic.
+        // investigate the building itself to deal with some special cases.
+        auto bld = Buildings::findAtTile(target_pos);
+        // can't find the building?  treat as impassable; deny the teleport.
+        if (!bld)
+            return false;
+
+        if (b == Obstacle) {
+            // special case: statue tiles are Obstacle, but adventurers can
+            // jump into a statue's tile, so allow the teleport.
+            if (strict_virtual_cast<df::building_statuest>(bld))
+                break;
+            if (bld->getType() == df::building_type::Statue)
+                break;
+            return false;
+        }
+
+        if (b == Impassable)
+            return false;
+
+        if (b == Dynamic) {
+            // special case: test doors separately because the isImpassableTile()
+            // vmethod call doesn't account for them being open or closed.
+            if (auto door = strict_virtual_cast<df::building_doorst>(bld)) {
+                if (door->door_flags.bits.closed)
+                    return false;
+                break;
+            }
+            // normal case: trust this vmethod.
+            if (bld->isImpassableTile(target_pos.x - bld->x1, target_pos.y - bld->y1))
+                return false;
+        }
+        // notreached.
+    } while (false);
 
     // these won't return nullptr because we already got occupancies from these coords.
     if (Maps::getTileDesignation(src_pos)->bits.hidden)
@@ -943,6 +996,7 @@ bool Units::teleport(df::unit *unit, df::coord target_pos)
         removeRef(cage->general_refs, df::general_ref_type::CONTAINS_UNIT, unit->id);
         removeRef(unit->general_refs, df::general_ref_type::CONTAINED_IN_ITEM, cage->id);
         unit->flags1.bits.caged = false;
+        cage->flags.bits.weight_computed = false;
     }
 
     if (auto bld = strict_virtual_cast<df::building_chainst>

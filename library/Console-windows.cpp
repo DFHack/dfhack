@@ -420,12 +420,17 @@ namespace DFHack
 Console::Console()
 {
     d = 0;
-    wlock = 0;
     inited = false;
+    wlock = new std::recursive_mutex();
 }
 
 Console::~Console()
 {
+    assert(!inited);
+    if (wlock)
+        delete wlock;
+    if (d)
+        delete d;
 }
 /*
 // DOESN'T WORK - locks up DF!
@@ -479,7 +484,6 @@ bool Console::init(bool)
     // not be mutated or freed.
     d->console_owned = AllocConsole() != FALSE;
     d->ConsoleWindow = GetConsoleWindow();
-    wlock = new std::recursive_mutex();
     if (d->console_owned)
     {
         HMENU  hm = GetSystemMenu(d->ConsoleWindow,false);
@@ -536,7 +540,8 @@ bool Console::init(bool)
 // FIXME: looks awfully empty, doesn't it?
 bool Console::shutdown(void)
 {
-    assert(inited);
+    if (!inited)
+        return true;
     d->exiting = true;
     std::lock_guard<std::recursive_mutex> lock{*wlock};
     // Wake any thread blocked in ReadConsoleInputA by queueing a dummy
@@ -591,6 +596,8 @@ void Console::add_text(color_value color, const std::string &text)
     std::lock_guard<std::recursive_mutex> lock{*wlock};
     if (inited)
         d->print_text(color, text);
+    else
+        fwrite(text.data(), 1, text.size(), stderr);
 }
 
 int Console::get_columns(void)

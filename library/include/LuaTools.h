@@ -39,6 +39,7 @@ distribution.
 #include "ColorText.h"
 #include "DataDefs.h"
 #include "DataIdentity.h"
+#include "LuaWrapper.h"
 
 #include "df/coord.h"
 #include "df/coord2d.h"
@@ -419,6 +420,15 @@ namespace DFHack::Lua {
             Push(state, pvec[i]);
             lua_rawseti(state, -2, i+1);
         }
+    }
+
+    // Fast path for vectors of df objects: hoists identity/metatable/ref-cache
+    // lookups out of the element loop (see LuaWrapper::push_object_vector).
+    template<df_object T>
+    void PushVector(lua_State *state, const std::vector<T*> &pvec, bool addn = false)
+    {
+        LuaWrapper::push_object_vector(state, df::identity_traits<T>::get(),
+                                       reinterpret_cast<void* const*>(pvec.data()), pvec.size(), addn);
     }
 
     template<typename T>

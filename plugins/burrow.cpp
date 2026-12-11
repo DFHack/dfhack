@@ -478,11 +478,11 @@ static int burrow_tiles_box_remove(lua_State *L) {
 }
 
 // ramp tops inherit walkability group of the tile below
-static uint16_t get_walk_group(const df::coord & pos) {
+static uint32_t get_walk_group(const df::coord & pos) {
     df::tile_designation *des = Maps::getTileDesignation(pos);
     if (!des || des->bits.hidden)
         return 0;
-    uint16_t walk = Maps::getWalkableGroup(pos);
+    uint32_t walk = Maps::getWalkableGroup(pos);
     if (walk)
         return walk;
     if (auto tt = Maps::getTileType(pos)) {
@@ -543,7 +543,7 @@ static void flood_fill(lua_State *L, bool enable) {
     }
     bool start_outside = is_outside(start_pos, start_des);
     bool start_hidden = start_des->bits.hidden;
-    uint16_t start_walk = Maps::getWalkableGroup(start_pos);
+    uint32_t start_walk = Maps::getWalkableGroup(start_pos);
     DEBUG(status).print("starting pos: ({},{},{}); outside: {}; hidden: {}\n",
         start_pos.x, start_pos.y, start_pos.z, start_outside, start_hidden);
 
@@ -564,7 +564,7 @@ static void flood_fill(lua_State *L, bool enable) {
             continue;
         }
 
-        uint16_t walk = get_walk_group(pos);
+        uint32_t walk = get_walk_group(pos);
         if (!start_walk && walk)
             continue;
 
@@ -591,7 +591,7 @@ static void flood_fill(lua_State *L, bool enable) {
             df::coord pos_above = pos + df::coord(0, 0, 1);
             df::tiletype *tt_above = Maps::getTileType(pos_above);
             if (tt_above) {
-                uint16_t walk_above = get_walk_group(pos_above);
+                uint32_t walk_above = get_walk_group(pos_above);
                 if (start_walk == walk_above)
                     flood.emplace(pos_above);
             }
@@ -599,7 +599,7 @@ static void flood_fill(lua_State *L, bool enable) {
             df::coord pos_below = pos + df::coord(0, 0, -1);
             df::tiletype *tt_below = Maps::getTileType(pos_below);
             if (tt_below) {
-                uint16_t walk_below = get_walk_group(pos_below);
+                uint32_t walk_below = get_walk_group(pos_below);
                 if (start_walk == walk_below)
                     flood.emplace(pos_below);
             }

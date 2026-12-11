@@ -169,6 +169,14 @@ void LuaWrapper::SaveTypeInfo(lua_State *state, void *node)
 
 static void BuildTypeMetatable(lua_State *state, const type_identity *type);
 
+/*
+ * Address of this object is used as a unique key: metatable[key] holds
+ * the ref cache for the type, a weak-valued table mapping object
+ * pointer -> canonical ref userdata. Using a lightuserdata field keeps
+ * the cache invisible to table enumeration.
+ */
+static char refcache_field_key;
+
 /**
  * Push the pointer as DF object ref using metatable on the stack.
  */
@@ -203,10 +211,28 @@ void *LuaWrapper::get_object_ref(lua_State *state, int val_index)
     return get_object_ref_header(state, val_index)->ptr;
 }
 
-/**
- * Push the pointer using given identity.
+/*
+ * Expects a type metatable on the stack top; pushes its ref cache
+ * table, creating it on first use. Result: [meta, cache].
  */
-void LuaWrapper::push_object_internal(lua_State *state, const type_identity *type, void *ptr, bool in_method)
+static void push_ref_cache(lua_State *state)
+{
+    lua_rawgetp(state, -1, &refcache_field_key); // -> cache
+    if (lua_istable(state, -1))
+        return;
+
+    lua_pop(state, 1); // [meta]
+
+    lua_createtable(state, 0, 0); // [meta, cache]
+    lua_createtable(state, 0, 1); // [meta, cache, weakmeta]
+    lua_pushliteral(state, "v");
+    lua_setfield(state, -2, "__mode");
+    lua_setmetatable(state, -2); // [meta, cache]
+    lua_pushvalue(state, -1);
+    lua_rawsetp(state, -3, &refcache_field_key); // [meta, cache]
+}
+
+void LuaWrapper::push_object_internal(lua_State *state, const type_identity *type, void *ptr, bool in_method, bool cacheable)
 {
     /*
      * If NULL pointer or no type, push something simple
@@ -234,15 +260,166 @@ void LuaWrapper::push_object_internal(lua_State *state, const type_identity *typ
     }
 
     /*
-     * Resolve metatable by identity, and push the object
+     * Resolve metatable by identity, and push the object.
+     *
+     * Fast path: identity -> metatable mappings are mirrored directly
+     * in the registry under the identity pointer, so a single rawgetp
+     * suffices for types that have been pushed before (this is the
+     * common case for e.g. bulk vector materialization).
      */
 
-    lua_pushlightuserdata(state, const_cast<type_identity*>(type)); // () -> type
+    lua_rawgetp(state, LUA_REGISTRYINDEX, type);
+    if (lua_isnil(state, -1))
+    {
+        lua_pop(state, 1);
 
-    if (!LookupTypeInfo(state, in_method)) // type -> metatable?
-        BuildTypeMetatable(state, type); // () -> metatable
+        lua_pushlightuserdata(state, const_cast<type_identity*>(type)); // () -> type
 
-    push_object_ref(state, ptr); // metatable -> userdata
+        if (!LookupTypeInfo(state, in_method)) // type -> metatable?
+            BuildTypeMetatable(state, type); // () -> metatable
+
+        lua_pushlightuserdata(state, const_cast<type_identity*>(type));
+        lua_pushvalue(state, -2);
+        lua_rawset(state, LUA_REGISTRYINDEX); // registry[type] = metatable
+    }
+
+    // stack: [metatable]
+
+    if (!cacheable)
+    {
+        push_object_ref(state, ptr); // metatable -> userdata
+        return;
+    }
+
+    /*
+     * Probe the metatable's ref cache for a canonical ref for this
+     * pointer. Cached refs are shared: field refs and union-tagged
+     * refs carry per-reference metadata in their DFRefHeader, so code
+     * paths that write those fields must either pass cacheable=false
+     * above or substitute a private ref before mutating.
+     */
+    push_ref_cache(state); // [meta, cache]
+
+    lua_pushlightuserdata(state, ptr);
+    lua_rawget(state, -2); // [meta, cache, ref|nil]
+
+    if (lua_isuserdata(state, -1))
+    {
+        lua_remove(state, -2); // [meta, ref]
+        lua_remove(state, -2); // [ref]
+        return;
+    }
+
+    lua_pop(state, 1); // [meta, cache]
+
+    // Create the ref and publish it.
+    lua_swap(state); // [cache, meta]
+    push_object_ref(state, ptr); // [cache, ref]
+    lua_pushlightuserdata(state, ptr); // [cache, ref, ptr]
+    lua_pushvalue(state, -2); // [cache, ref, ptr, ref]
+    lua_rawset(state, -4); // cache[ptr] = ref -> [cache, ref]
+    lua_remove(state, -2); // [ref]
+}
+
+/**
+ * Metatable lookup shared by the vector push slow path.
+ */
+static void push_metatable_for(lua_State *state, const type_identity *type)
+{
+    lua_rawgetp(state, LUA_REGISTRYINDEX, type);
+    if (lua_isnil(state, -1))
+    {
+        lua_pop(state, 1);
+
+        lua_pushlightuserdata(state, const_cast<type_identity*>(type));
+
+        if (!LookupTypeInfo(state, false)) // type -> metatable?
+            BuildTypeMetatable(state, type); // () -> metatable
+
+        lua_pushlightuserdata(state, const_cast<type_identity*>(type));
+        lua_pushvalue(state, -2);
+        lua_rawset(state, LUA_REGISTRYINDEX); // registry[type] = metatable
+    }
+}
+
+void LuaWrapper::push_object_vector(lua_State *state, const type_identity *type, void *const *items, size_t count, bool addn)
+{
+    lua_createtable(state, (int)count, addn ? 1 : 0);
+    if (addn)
+    {
+        lua_pushinteger(state, (lua_Integer)count);
+        lua_setfield(state, -2, "n");
+    }
+
+    int result = lua_gettop(state);
+
+    // Pinned slots for the current identity's metatable and ref cache,
+    // refreshed whenever the resolved element identity changes.
+    lua_pushnil(state); // result+1: metatable
+    lua_pushnil(state); // result+2: ref cache
+    int meta_slot = result + 1, cache_slot = result + 2;
+
+    const type_identity *cur = NULL;
+    bool is_class = type && type->type() == IDTYPE_CLASS;
+
+    for (size_t i = 0; i < count; i++)
+    {
+        void *ptr = items[i];
+        if (!ptr)
+        {
+            lua_pushnil(state);
+            lua_rawseti(state, result, (lua_Integer)(i + 1));
+            continue;
+        }
+
+        const type_identity *id = type;
+        if (is_class)
+        {
+            if (const virtual_identity *vid = virtual_identity::get(virtual_ptr(ptr)))
+                id = vid;
+        }
+
+        if (!id)
+        {
+            lua_pushlightuserdata(state, ptr);
+            lua_rawseti(state, result, (lua_Integer)(i + 1));
+            continue;
+        }
+
+        if (id != cur)
+        {
+            cur = id;
+
+            push_metatable_for(state, id);
+            lua_replace(state, meta_slot);
+
+            lua_pushvalue(state, meta_slot);
+            push_ref_cache(state); // [meta, cache]
+            lua_replace(state, cache_slot); // pin cache -> [meta]
+            lua_pop(state, 1);
+        }
+
+        lua_pushlightuserdata(state, ptr);
+        lua_rawget(state, cache_slot); // -> ref|nil
+
+        if (lua_isuserdata(state, -1))
+        {
+            lua_rawseti(state, result, (lua_Integer)(i + 1));
+            continue;
+        }
+
+        lua_pop(state, 1);
+
+        // Create the ref and publish it.
+        lua_pushvalue(state, meta_slot);
+        push_object_ref(state, ptr); // [ref]
+        lua_pushlightuserdata(state, ptr);
+        lua_pushvalue(state, -2);
+        lua_rawset(state, cache_slot); // cache[ptr] = ref -> [ref]
+        lua_rawseti(state, result, (lua_Integer)(i + 1));
+    }
+
+    lua_pop(state, 2); // pinned slots
 }
 
 static void fetch_container_details(lua_State *state, int meta, const type_identity **pitem, int *pcount)

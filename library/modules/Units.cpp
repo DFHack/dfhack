@@ -829,7 +829,7 @@ bool Units::teleport(df::unit *unit, df::coord target_pos)
         if (b == Obstacle) {
             // special case: statue tiles are Obstacle, but adventurers can
             // jump into a statue's tile, so allow the teleport.
-            if (auto statue = strict_virtual_cast<df::building_statuest>(bld))
+            if (strict_virtual_cast<df::building_statuest>(bld))
                 break;
             if (bld->getType() == df::building_type::Statue)
                 break;

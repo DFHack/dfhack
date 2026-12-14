@@ -1,6 +1,8 @@
 #include "Core.h"
 #include "Export.h"
 
+#include "modules/Textures.h"
+
 #include "df/gamest.h"
 #include "df/global_objects.h"
 
@@ -94,6 +96,8 @@ DFhackCExport void dfhooks_update() {
 DFhackCExport void dfhooks_prerender() {
     if (disabled)
         return;
+    // the render thread waits for us here, so it is safe to free textures
+    DFHack::Textures::flushDeleted();
     // TODO: potentially render overlay elements that are not attached to a viewscreen
 }
 

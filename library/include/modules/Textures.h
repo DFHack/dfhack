@@ -45,7 +45,11 @@ DFHACK_EXPORT std::vector<TexposHandle> loadTileset(const std::filesystem::path 
 DFHACK_EXPORT long getTexposByHandle(TexposHandle handle);
 
 /**
- * Delete all info about texture by TexposHandle
+ * Delete all info about texture by TexposHandle.
+ * The handle is invalid at once. The texture itself is freed when the next
+ * frame is rendered, because the render thread may still be drawing it.
+ * Stop drawing the texture first: DF's anchored tile layers crash on an empty texpos,
+ * and a texture made later may be given the same texpos.
  */
 DFHACK_EXPORT void deleteHandle(TexposHandle handle);
 
@@ -71,6 +75,12 @@ DFHACK_EXPORT std::vector<TexposHandle> createTileset(std::vector<uint32_t>& pix
  * init static assets.
  */
 void init(DFHack::color_ostream& out);
+
+/**
+ * Free the textures of deleted handles. Call this only from the simulation
+ * thread while the render thread waits for it (dfhooks_prerender).
+ */
+DFHACK_EXPORT void flushDeleted();
 
 /**
  * Call this when DFHack is being unloaded.

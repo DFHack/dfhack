@@ -3,6 +3,7 @@
 #include <mutex>
 #include <numeric>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "Internal.h"
 
@@ -16,6 +17,7 @@
 #include "df/enabler.h"
 #include "df/global_objects.h"
 #include "df/graphic.h"
+#include "df/renderer_2d_base.h"
 #include "df/viewscreen_adopt_regionst.h"
 #include "df/viewscreen_loadgamest.h"
 #include "df/viewscreen_new_arenast.h"
@@ -59,6 +61,14 @@ static std::unordered_map<TexposHandle, long> g_handle_to_reserved_texpos;
 static std::unordered_map<TexposHandle, SDL_Surface*> g_handle_to_surface;
 static std::unordered_map<std::filesystem::path, std::vector<TexposHandle>> g_tileset_to_handles;
 static std::vector<TexposHandle> g_delayed_regs;
+
+// a texture whose handle was deleted; flushDeleted() frees it
+struct DeletedTexture {
+    SDL_Surface* surface;
+    long texpos; // -1 if the handle had no texpos
+};
+static std::vector<DeletedTexture> g_deleted;
+static std::vector<long> g_free_texpos; // dynamic slots emptied by flushDeleted()
 static std::mutex g_adding_mutex;
 static std::atomic<bool> loading_state = false;
 static SDL_Surface* dummy_surface = NULL;
@@ -98,6 +108,12 @@ SDL_Surface* canonicalize_format(SDL_Surface* src) {
 static long add_texture(SDL_Surface* surface) {
     std::lock_guard<std::mutex> lg_add_texture(g_adding_mutex);
     surface->refcount++; // prevent destruct on next FreeSurface by game
+    if (!g_free_texpos.empty()) {
+        auto texpos = g_free_texpos.back();
+        g_free_texpos.pop_back();
+        enabler->textures.raws[texpos] = surface;
+        return texpos;
+    }
     auto texpos = enabler->textures.raws.size();
     enabler->textures.raws.push_back(surface);
     return texpos;
@@ -306,11 +322,46 @@ void Textures::deleteHandle(TexposHandle handle) {
         it != g_delayed_regs.end())
         g_delayed_regs.erase(it);
     if (auto it = g_handle_to_surface.find(handle); it != g_handle_to_surface.end()) {
-        // release the reference held by the raws slot (if it is still ours) and
-        // the reference we own, without ever inspecting surface->refcount
-        release_texpos(texpos, it->second);
-        DFSDL_FreeSurface(it->second);
+        // the render thread may be drawing from the surface right now, so only
+        // forget the handle here; flushDeleted() frees the surface
+        std::lock_guard<std::mutex> lg(g_adding_mutex);
+        g_deleted.push_back({it->second, texpos});
         g_handle_to_surface.erase(it);
+    }
+}
+
+void Textures::flushDeleted() {
+    std::lock_guard<std::mutex> lg(g_adding_mutex);
+    if (g_deleted.empty() || !enabler)
+        return;
+
+    std::unordered_set<long> freed_texpos;
+    for (auto& deleted : g_deleted) {
+        // the render thread is waiting, so neither its drawing nor the game's
+        // post-init texture clear can touch the slot while we do
+        if (slot_owns(deleted.texpos, deleted.surface)) {
+            // most DF drawing skips empty slots (anchored tiles do not)
+            enabler->textures.raws[deleted.texpos] = NULL;
+            DFSDL_FreeSurface(deleted.surface); // the slot's reference
+            freed_texpos.insert(deleted.texpos);
+            // a dynamic slot goes to the next new texture; DF does not reuse a slot it
+            // did not empty itself, and it tidies its tile cache (below) before it draws
+            if (deleted.texpos >= enabler->textures.init_texture_size)
+                g_free_texpos.push_back(deleted.texpos);
+        }
+        DFSDL_FreeSurface(deleted.surface); // the handle's reference
+    }
+    g_deleted.clear();
+
+    // the renderer keeps a drawn copy of every tile; have it drop ours
+    auto renderer = virtual_cast<df::renderer_2d_base>(enabler->renderer);
+    if (!renderer || freed_texpos.empty())
+        return;
+    for (auto& cached : renderer->tile_cache.tile_cache) {
+        auto& id = cached.first;
+        if (freed_texpos.contains(id.texpos))
+            renderer->clean_cached_tile(id.texpos, id.r, id.g, id.b, id.br, id.bg, id.bb,
+                                        id.flag.whole);
     }
 }
 
@@ -343,6 +394,11 @@ static void reset_surface() {
         DFSDL_FreeSurface(entry.second);
     }
     g_handle_to_surface.clear();
+    for (auto& deleted : g_deleted) {
+        release_texpos(deleted.texpos, deleted.surface);
+        DFSDL_FreeSurface(deleted.surface);
+    }
+    g_deleted.clear();
 }
 
 static void register_delayed_handles() {

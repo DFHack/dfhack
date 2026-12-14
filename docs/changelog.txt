@@ -59,6 +59,7 @@ Template for new versions:
 ## New Features
 
 ## Fixes
+- Core: Windows console now opens CONOUT$/CONIN$ directly instead of relying on inherited standard handles, fixing blank console output and a possible crash when DF is launched from a shell with redirected standard streams (issue #5972)
 
 ## Misc Improvements
 

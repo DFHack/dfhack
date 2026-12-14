@@ -59,6 +59,24 @@ Template for new versions:
 ## New Features
 
 ## Fixes
+
+## Misc Improvements
+
+## Documentation
+
+## API
+
+## Lua
+
+## Removed
+
+# 53.17-r2
+
+## New Tools
+
+## New Features
+
+## Fixes
 - ``Textures``: fixed use-after-free in ``deleteHandle``/``getTexposByHandle`` when the game clears dynamic texture slots during world load; texture bookkeeping now pairs one surface reference per raws slot and verifies slot ownership before touching it (#6045)
 - ``Textures``: ``deleteHandle`` no longer frees a texture while DF's render thread may be drawing it; the texture and the renderer's cached copies of it are freed before the next frame is drawn, and its texpos is given to the next texture made
 - `dfhack-run`: fixed crash on Windows when it cannot connect to DFHack (e.g. DF is not running); it now prints a diagnostic to stderr and exits with a nonzero status

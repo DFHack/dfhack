@@ -184,6 +184,12 @@ namespace DFHack
         void setSuppressDuplicateKeyboardEvents(bool suppress);
         void setMortalMode(bool value);
         bool getMortalMode();
+        /// When set, enabler.flag.bits.maxfps is forced to true after every
+        /// game mainloop() call (see onUpdate). Used to bypass the frame
+        /// limiter's per-tick pacing on staged, non-interactive screens
+        /// (e.g. the save/load viewscreens, which clear the bit each frame).
+        void setMaxfpsOverride(bool value);
+        bool getMaxfpsOverride();
         void setArmokTools(const std::vector<std::string> &tool_names);
         bool isArmokTool(const std::string& name);
 
@@ -327,6 +333,7 @@ namespace DFHack
 
         bool suppress_duplicate_keyboard_events;
         std::atomic<bool> mortal_mode;
+        std::atomic<bool> maxfps_override{false};
         std::unordered_set<std::string> armok_tools;
         std::mutex armok_mutex;
 

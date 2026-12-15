@@ -103,8 +103,9 @@ static void clear_boost() {
 DFhackCExport command_result plugin_onupdate(color_ostream &out) {
     static bool was_boosting = false;
     bool boost = wants_boost();
-    if (boost != was_boosting)
+    if (boost != was_boosting) {
         DEBUG(cycle,out).print("maxfps override {}\n", boost ? "on" : "off");
+    }
     Core::getInstance().setMaxfpsOverride(boost);
     if (!boost && was_boosting)
         clear_boost();

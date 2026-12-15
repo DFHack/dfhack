@@ -249,6 +249,8 @@ bool Plugin::load(color_ostream &con)
         {
             if (state == PS_BROKEN)
                 con.printerr("Plugin {} is broken - cannot be loaded\n", name);
+            else
+                con.printerr("Cannot load plugin {}: it is being loaded or unloaded\n", name);
             return false;
         }
         state = PS_LOADING;
@@ -418,7 +420,7 @@ bool Plugin::unload(color_ostream &con)
         // Calls in flight must finish before unloading, and they may need the core
         // (a plugin command waiting for it) or the RPC server (a remote client's
         // binding lasts until it disconnects, and its requests wait for the lock
-        // every request holds). A caller that holds either would wait for them
+        // every request holds). A caller that holds either could wait for them
         // forever, so refuse. While access is held no call can start, so the count
         // cannot change until PS_UNLOADING stops new calls.
         if (caller_blocks_calls && suspend && access->refcount > 0)
@@ -442,7 +444,7 @@ bool Plugin::unload(color_ostream &con)
             access->unlock();
             return false;
         }
-        // no new calls from here on; wait for those in flight, which may need the core to finish
+        // no new calls but saves from here on; wait for those in flight, which may need the core to finish
         state = PS_UNLOADING;
         access->unlock();
         suspend.reset();
@@ -504,6 +506,8 @@ bool Plugin::unload(color_ostream &con)
     }
     else if (state == PS_BROKEN)
         con.printerr("Plugin {} is broken - cannot be unloaded\n", name);
+    else
+        con.printerr("Cannot unload plugin {}: it is being loaded or unloaded\n", name);
     access->unlock();
     return false;
 }
@@ -642,7 +646,8 @@ command_result Plugin::save_world_data(color_ostream &out)
 {
     command_result cr = CR_NOT_IMPLEMENTED;
     access->lock_add();
-    if(state == PS_LOADED && plugin_save_world_data)
+    // an unload waiting for calls to finish still lets saves through, so a save then keeps the plugin's data
+    if((state == PS_LOADED || state == PS_UNLOADING) && plugin_save_world_data)
     {
         cr = plugin_save_world_data(out);
         Lua::Core::Reset(out, "plugin_save_world_data");
@@ -655,7 +660,8 @@ command_result Plugin::save_site_data(color_ostream &out)
 {
     command_result cr = CR_NOT_IMPLEMENTED;
     access->lock_add();
-    if(state == PS_LOADED && plugin_save_site_data)
+    // an unload waiting for calls to finish still lets saves through, so a save then keeps the plugin's data
+    if((state == PS_LOADED || state == PS_UNLOADING) && plugin_save_site_data)
     {
         cr = plugin_save_site_data(out);
         Lua::Core::Reset(out, "plugin_save_site_data");

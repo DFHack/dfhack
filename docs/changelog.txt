@@ -59,6 +59,8 @@ Template for new versions:
 ## New Features
 
 ## Fixes
+- Core: unloading or reloading a plugin no longer deadlocks when the plugin's shutdown code waits for the core while the simulation thread is calling into the plugin (e.g. an overlay checking whether it is enabled); ``plugin_shutdown`` now runs with the core suspended, after the plugin's commands and Lua functions are disabled
+- Core: ``load``, ``unload`` and ``reload`` no longer deadlock against ``enable`` or ``require('plugins.x')`` run from another thread
 
 ## Misc Improvements
 

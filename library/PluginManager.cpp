@@ -444,8 +444,9 @@ bool Plugin::unload(color_ostream &con)
             access->unlock();
             return false;
         }
-        // no new calls from here on, except the game's state changes, loads and saves (see on_state_change);
-        // wait for the calls in flight, which may need the core to finish
+        // no new calls from here on, except the game's state changes, loads and saves (see on_state_change)
+        // and the plugin's Lua functions (until reset_lua below); wait for the calls in flight, which may
+        // need the core to finish
         state = PS_UNLOADING;
         access->unlock();
         suspend.reset();

@@ -190,8 +190,9 @@ In practice, most entry points already arrange this for you:
   their stop flag between attempts.
 - Unloading a plugin waits for calls into it to return. A caller that already
   holds the core (the simulation thread, e.g. a command typed into
-  ``gui/launcher``, or a plugin command that runs ``reload``) cannot wait for
-  calls that need the core, so there the unload fails if a call into the
+  ``gui/launcher``, or a plugin command that runs ``reload``) or that is
+  serving an RPC request (e.g. ``dfhack-run``) cannot wait for calls that need
+  the core or the RPC server, so there the unload fails if a call into the
   plugin has not returned or a remote client is bound to it.
 
 So the lock is *your* responsibility mainly when you create your own thread,

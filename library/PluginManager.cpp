@@ -403,7 +403,7 @@ bool Plugin::unload(color_ostream &con)
     // A plugin that is not loaded has nothing to shut down, so only wait for
     // the core if it is loaded, and check again once we have it, since another
     // thread may have loaded it meanwhile.
-    const bool caller_holds_core = Core::getInstance().isSuspended();
+    const bool caller_blocks_calls = Core::getInstance().isSuspended() || ServerMain::servingRequest();
     std::optional<CoreSuspender> suspend;
     access->lock();
     while (state == PS_LOADED && !suspend && Core::getInstance().isValid())
@@ -416,11 +416,12 @@ bool Plugin::unload(color_ostream &con)
     if (state == PS_LOADED)
     {
         // Calls in flight must finish before unloading, and they may need the core
-        // (a plugin command waiting for it, a remote client's bound method). A caller
-        // that already holds the core would wait for them forever, so refuse. While
-        // access is held no call can start, so the count cannot change until
-        // PS_UNLOADING stops new calls.
-        if (caller_holds_core && suspend && access->refcount > 0)
+        // (a plugin command waiting for it) or the RPC server (a remote client's
+        // binding lasts until it disconnects, and its requests wait for the lock
+        // every request holds). A caller that holds either would wait for them
+        // forever, so refuse. While access is held no call can start, so the count
+        // cannot change until PS_UNLOADING stops new calls.
+        if (caller_blocks_calls && suspend && access->refcount > 0)
         {
             con.printerr("Cannot unload plugin {}: it is in use (a call into it has not returned, or a remote client is bound to it)\n", name);
             access->unlock();

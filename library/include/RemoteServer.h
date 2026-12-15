@@ -255,5 +255,7 @@ namespace  DFHack
 
         static std::future<bool> listen(int port);
         static void block();
+        // true while this thread serves an RPC request: it holds the lock every request takes
+        static bool servingRequest();
     };
 }

@@ -444,7 +444,8 @@ bool Plugin::unload(color_ostream &con)
             access->unlock();
             return false;
         }
-        // no new calls but saves from here on; wait for those in flight, which may need the core to finish
+        // no new calls from here on, except the game's state changes, loads and saves (see on_state_change);
+        // wait for the calls in flight, which may need the core to finish
         state = PS_UNLOADING;
         access->unlock();
         suspend.reset();
@@ -466,6 +467,7 @@ bool Plugin::unload(color_ostream &con)
         // the Lua wrappers check these pointers, not state
         plugin_is_enabled = 0;
         plugin_onupdate = 0;
+        plugin_onstatechange = 0;
         plugin_save_world_data = 0;
         plugin_save_site_data = 0;
         plugin_load_world_data = 0;
@@ -629,11 +631,14 @@ command_result Plugin::set_enabled(color_ostream &out, bool enable)
     return cr;
 }
 
+// While an unload waits for calls to finish (PS_UNLOADING), the plugin still gets the game's state changes, loads
+// and saves, as it did before the wait released the core: otherwise, if a world is unloaded or loaded meanwhile, it
+// would save the old world's data into the new one.
 command_result Plugin::on_state_change(color_ostream &out, state_change_event event)
 {
     command_result cr = CR_NOT_IMPLEMENTED;
     access->lock_add();
-    if(state == PS_LOADED && plugin_onstatechange)
+    if((state == PS_LOADED || state == PS_UNLOADING) && plugin_onstatechange)
     {
         cr = plugin_onstatechange(out, event);
         Lua::Core::Reset(out, "plugin_onstatechange");
@@ -646,7 +651,6 @@ command_result Plugin::save_world_data(color_ostream &out)
 {
     command_result cr = CR_NOT_IMPLEMENTED;
     access->lock_add();
-    // an unload waiting for calls to finish still lets saves through, so a save then keeps the plugin's data
     if((state == PS_LOADED || state == PS_UNLOADING) && plugin_save_world_data)
     {
         cr = plugin_save_world_data(out);
@@ -660,7 +664,6 @@ command_result Plugin::save_site_data(color_ostream &out)
 {
     command_result cr = CR_NOT_IMPLEMENTED;
     access->lock_add();
-    // an unload waiting for calls to finish still lets saves through, so a save then keeps the plugin's data
     if((state == PS_LOADED || state == PS_UNLOADING) && plugin_save_site_data)
     {
         cr = plugin_save_site_data(out);
@@ -674,7 +677,7 @@ command_result Plugin::load_world_data(color_ostream &out)
 {
     command_result cr = CR_NOT_IMPLEMENTED;
     access->lock_add();
-    if(state == PS_LOADED && plugin_load_world_data)
+    if((state == PS_LOADED || state == PS_UNLOADING) && plugin_load_world_data)
     {
         cr = plugin_load_world_data(out);
         Lua::Core::Reset(out, "plugin_load_world_data");
@@ -687,7 +690,7 @@ command_result Plugin::load_site_data(color_ostream &out)
 {
     command_result cr = CR_NOT_IMPLEMENTED;
     access->lock_add();
-    if(state == PS_LOADED && plugin_load_site_data)
+    if((state == PS_LOADED || state == PS_UNLOADING) && plugin_load_site_data)
     {
         cr = plugin_load_site_data(out);
         Lua::Core::Reset(out, "plugin_load_site_data");

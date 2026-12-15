@@ -227,10 +227,10 @@ lock-ordering deadlock: the simulation thread takes a plugin's ``access`` lock
 acquires the core before ``access`` and never while holding it. Likewise,
 code holding the core takes the plugin manager's lock (``enable``,
 ``require('plugins.x')``), so the plugin manager never waits for the core
-while holding its own lock. The order is: core, then the plugin manager's
-lock, then a plugin's ``access``. Establish and
-follow a lock order; when in doubt, release other locks before acquiring the
-suspend.
+while holding its own lock. New code that takes more than one of these locks
+must take them in this order: core, then the plugin manager's lock, then a
+plugin's ``access``. Elsewhere, establish and follow a lock order; when in
+doubt, release other locks before acquiring the suspend.
 
 **While waiting on input or on another thread.** Holding the lock across
 ``lineedit``-style input waits, thread joins, or blocking IPC freezes the

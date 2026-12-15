@@ -546,6 +546,8 @@ bool Core::loadScriptPaths(color_ostream &out, bool silent)
     while (getline(file, raw))
     {
         ++line;
+        if (raw.starts_with("\xEF\xBB\xBF")) // skip a UTF-8 byte order mark
+            raw.erase(0, 3);
         std::istringstream ss(raw);
         char ch;
         ss >> std::skipws;
@@ -896,6 +898,8 @@ bool Core::loadScriptFile(color_ostream &out, std::filesystem::path fname, bool 
     while(script.good()) {
         std::string temp;
         getline(script,temp);
+        if (temp.starts_with("\xEF\xBB\xBF")) // skip a UTF-8 byte order mark
+            temp.erase(0, 3);
         bool doMore = false;
         if ( temp.length() > 0 ) {
             if ( temp[0] == '#' )

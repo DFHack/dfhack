@@ -40,3 +40,20 @@ function test.safe_pairs_ipairs()
     end
     expect.eq(#t, iterated)
 end
+
+function test.script_get_flags()
+    local path = dfhack.getConfigPath() .. '/tmp-script-flags-test.lua'
+    dfhack.with_finalize(
+        function() os.remove(path) end,
+        function()
+            for _, prefix in ipairs{'', '\xEF\xBB\xBF'} do
+                local f = assert(io.open(path, 'wb'))
+                f:write(prefix .. '--@ module = true\n--@ enable = true\nreturn\n')
+                f:close()
+                local flags = Script(path):get_flags()
+                local msg = ('script with prefix %q'):format(prefix)
+                expect.true_(flags.module, msg)
+                expect.true_(flags.enable, msg)
+            end
+        end)
+end

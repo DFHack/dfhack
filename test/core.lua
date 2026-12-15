@@ -49,3 +49,26 @@ function test.global_table_size()
     expect.eq(declared_arr_size, actual_arr_size,
         ('global_table size mismatch: expected: %d, actual: %d'):format(declared_arr_size, actual_arr_size))
 end
+
+function test.script_file_bom()
+    local path = dfhack.getConfigPath() .. '/tmp-script-file-test.txt'
+    dfhack.with_finalize(
+        function()
+            os.remove(path)
+            package.loaded.tmp_script_file_test = nil
+        end,
+        function()
+            for _, prefix in ipairs{'', '\xEF\xBB\xBF'} do
+                for _, first in ipairs{'', '# comment\r\n'} do
+                    package.loaded.tmp_script_file_test = nil
+                    local f = assert(io.open(path, 'wb'))
+                    f:write(prefix .. first .. 'lua package.loaded.tmp_script_file_test=1\r\n')
+                    f:close()
+                    local output = dfhack.run_command_silent('script', path)
+                    local msg = ('prefix %q, first line %q'):format(prefix, first)
+                    expect.eq(1, package.loaded.tmp_script_file_test, msg)
+                    expect.false_(output:find('not a recognized command', 1, true), msg)
+                end
+            end
+        end)
+end

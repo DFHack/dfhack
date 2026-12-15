@@ -138,11 +138,15 @@ local function update_entry(entry, iterator, opts)
     local tags_found, short_help_found = false, opts.skip_short_help
     local in_tags, in_short_help = false, false
     for line in iterator do
-        line = dfhack.utf2df(line)
+        -- strip any UTF-8 BOM before utf2df turns it into '?', and the CR that io.lines keeps from CRLF files outside Windows
+        line = dfhack.utf2df((line:gsub('^\xEF\xBB\xBF', ''):gsub('\r$', '')))
         if not short_help_found and first_line_is_short_help then
             line = line:trim()
             local _,_,text = line:find('^'..first_line_is_short_help..'%s*(.*)')
-            if not text then
+            -- skip --@ (and LuaLS ---@) annotations; the short help may be on the next line
+            if text and text:find('^%-?@') then goto continue end
+            -- a line that opens the help text block is not short help
+            if not text or (opts.begin_marker and text:endswith(opts.begin_marker)) then
                 -- if no first-line short help found, fall back to getting the
                 -- first sentence of the help text.
                 first_line_is_short_help = false

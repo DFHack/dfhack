@@ -76,3 +76,16 @@ function test.cxxrandom_exports()
     rng.DestroyNumSequence(sid)
     rng.DestroyEngine(id)
 end
+
+-- unloads and loads from the game thread, as gui/launcher does: the plugin's Lua functions stop working while it is
+-- unloaded and work again once it is loaded
+function test.cxxrandom_unload_and_load()
+    dfhack.with_finalize(function() dfhack.run_command('load', 'cxxrandom') end, function()
+        expect.eq(CR_OK, dfhack.run_command('unload', 'cxxrandom'))
+        expect.error_match('has been unloaded', function() rng.GenerateEngine(0) end)
+        expect.eq(CR_OK, dfhack.run_command('load', 'cxxrandom'))
+    end)
+    local id = rng.GenerateEngine(0)
+    expect.ge(rng.rollInt(id, 0, 1000), 0)
+    rng.DestroyEngine(id)
+end

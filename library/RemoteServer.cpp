@@ -97,6 +97,8 @@ namespace {
 namespace DFHack {
     DBG_DECLARE(core, socket, DebugCategory::LINFO);
 
+    static thread_local bool holds_access = false;
+
     struct BlockGuard {
         std::lock_guard<std::mutex> lock;
         BlockGuard() :
@@ -104,8 +106,15 @@ namespace DFHack {
         {
             if (ServerMain::blocked_)
                 throw BlockedException{};
+            holds_access = true;
         }
+        ~BlockGuard() { holds_access = false; }
     };
+}
+
+bool ServerMain::servingRequest()
+{
+    return holds_access;
 }
 
 RPCService::RPCService()

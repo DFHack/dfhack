@@ -15,6 +15,8 @@ local SCRIPTS = {
     ['tmp-helpdb-annot'] = {'--@ module = true\n' .. DOC, 'Short help from doc block.'},
     ['tmp-helpdb-bom-annot'] = {BOM .. '--@ module = true\n' .. DOC, 'Short help from doc block.'},
     ['tmp-helpdb-luals'] = {'---@diagnostic disable: missing-fields\n' .. DOC, 'Short help from doc block.'},
+    -- '-- @' with a space is a description, not an annotation
+    ['tmp-helpdb-at-desc'] = {"-- @user's tool for things\n" .. DOC, "@user's tool for things."},
     ['tmp-helpdb-annot-desc'] = {BOM .. '--@ module = true\n---@diagnostic disable: x\n-- Short help from first line\n' .. DOC, 'Short help from first line.'},
     -- io.lines keeps the CR of a CRLF line outside Windows
     ['tmp-helpdb-crlf-doc'] = {(DOC:gsub('\n', '\r\n')), 'Short help from doc block.'},

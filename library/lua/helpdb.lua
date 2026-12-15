@@ -144,7 +144,7 @@ local function update_entry(entry, iterator, opts)
             line = line:trim()
             local _,_,text = line:find('^'..first_line_is_short_help..'%s*(.*)')
             -- skip --@ (and LuaLS ---@) annotations; the short help may be on the next line
-            if text and text:find('^%-?@') then goto continue end
+            if line:find('^%-%-%-?@') then goto continue end
             -- a line that opens the help text block is not short help
             if not text or (opts.begin_marker and text:endswith(opts.begin_marker)) then
                 -- if no first-line short help found, fall back to getting the

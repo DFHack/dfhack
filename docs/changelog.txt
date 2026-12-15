@@ -57,6 +57,7 @@ Template for new versions:
 ## New Tools
 
 ## New Features
+- ``stocks``: new interface for searching, sorting, filtering, and taking action (forbid, dump, melt, hide, mark for trade, zoom) on the fort's items, accessible via the ``stocks`` command, a button on the vanilla stocks screen, or a "Show inventory" button on selected stockpiles
 
 ## Fixes
 

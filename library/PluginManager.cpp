@@ -422,7 +422,7 @@ bool Plugin::unload(color_ostream &con)
         // PS_UNLOADING stops new calls.
         if (caller_holds_core && suspend && access->refcount > 0)
         {
-            con.printerr("Cannot unload plugin {}: it is in use by another thread or a remote client\n", name);
+            con.printerr("Cannot unload plugin {}: it is in use (a call into it has not returned, or a remote client is bound to it)\n", name);
             access->unlock();
             return false;
         }

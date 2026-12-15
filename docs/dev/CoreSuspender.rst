@@ -188,11 +188,11 @@ In practice, most entry points already arrange this for you:
   held, ``plugin_shutdown`` must not wait for a thread that is blocked on a
   suspender: have such threads use ``ConditionalCoreSuspender`` and check
   their stop flag between attempts.
-- Unloading a plugin waits for calls into it on other threads to finish. A
-  caller that already holds the core (the simulation thread, e.g. a command
-  typed into ``gui/launcher``) cannot wait for calls that need the core, so
-  there the unload fails if the plugin is in use on another thread or by a
-  remote client.
+- Unloading a plugin waits for calls into it to return. A caller that already
+  holds the core (the simulation thread, e.g. a command typed into
+  ``gui/launcher``, or a plugin command that runs ``reload``) cannot wait for
+  calls that need the core, so there the unload fails if a call into the
+  plugin has not returned or a remote client is bound to it.
 
 So the lock is *your* responsibility mainly when you create your own thread,
 register an ``unlocked`` command or ``SF_DONT_SUSPEND`` RPC method, or write

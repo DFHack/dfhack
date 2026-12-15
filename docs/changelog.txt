@@ -61,13 +61,14 @@ Template for new versions:
 ## Fixes
 - Core: unloading or reloading a plugin no longer deadlocks when the plugin's shutdown code waits for the core while the simulation thread is calling into the plugin (e.g. an overlay checking whether it is enabled)
 - Core: ``load``, ``unload`` and ``reload`` no longer deadlock against ``enable`` or ``require('plugins.x')`` run from another thread
+- Core: ``unload`` and ``reload`` run on the simulation thread (e.g. from ``gui/launcher``) now fail with an error if the plugin is in use on another thread or by a remote client, instead of freezing the game until that client disconnects or deadlocking
 
 ## Misc Improvements
 
 ## Documentation
 
 ## API
-- ``plugin_shutdown`` now runs with the core suspended, after the plugin's commands, Lua functions and ``plugin_onupdate`` are disabled; it must not wait for a thread that is blocked on a ``CoreSuspender``
+- ``plugin_shutdown`` now runs with the core suspended (except during DFHack's own shutdown), after the plugin's commands, Lua functions and ``plugin_onupdate`` are disabled; it must not wait for a thread that is blocked on a ``CoreSuspender``
 
 ## Lua
 

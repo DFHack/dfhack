@@ -180,14 +180,19 @@ In practice, most entry points already arrange this for you:
   inside ``Core::Update`` and are implicitly in a suspended context. A
   ``CoreSuspender`` there is redundant but harmless (the mutex is recursive;
   ``EventManager::manageEvents`` does exactly this defensively).
-- ``plugin_init`` and ``plugin_shutdown`` run suspended, as do the plugin's
-  global destructors when its library is closed (except during DFHack's own
-  shutdown, when the core is no longer valid). By the time
+- ``plugin_init`` runs suspended. So do ``plugin_shutdown`` and the plugin's
+  global destructors when its library is closed, except during DFHack's own
+  shutdown, when the core is no longer valid. By the time
   ``plugin_shutdown`` runs, the plugin's commands, Lua functions, event
   handlers and ``plugin_onupdate`` are no longer called. Because the core is
   held, ``plugin_shutdown`` must not wait for a thread that is blocked on a
   suspender: have such threads use ``ConditionalCoreSuspender`` and check
   their stop flag between attempts.
+- Unloading a plugin waits for calls into it on other threads to finish. A
+  caller that already holds the core (the simulation thread, e.g. a command
+  typed into ``gui/launcher``) cannot wait for calls that need the core, so
+  there the unload fails if the plugin is in use on another thread or by a
+  remote client.
 
 So the lock is *your* responsibility mainly when you create your own thread,
 register an ``unlocked`` command or ``SF_DONT_SUSPEND`` RPC method, or write

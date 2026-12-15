@@ -403,6 +403,7 @@ bool Plugin::unload(color_ostream &con)
     // A plugin that is not loaded has nothing to shut down, so only wait for
     // the core if it is loaded, and check again once we have it, since another
     // thread may have loaded it meanwhile.
+    const bool caller_holds_core = Core::getInstance().isSuspended();
     std::optional<CoreSuspender> suspend;
     access->lock();
     while (state == PS_LOADED && !suspend && Core::getInstance().isValid())
@@ -414,6 +415,17 @@ bool Plugin::unload(color_ostream &con)
     // if we are actually loaded
     if (state == PS_LOADED)
     {
+        // Calls in flight must finish before unloading, and they may need the core
+        // (a plugin command waiting for it, a remote client's bound method). A caller
+        // that already holds the core would wait for them forever, so refuse. While
+        // access is held no call can start, so the count cannot change until
+        // PS_UNLOADING stops new calls.
+        if (caller_holds_core && suspend && access->refcount > 0)
+        {
+            con.printerr("Cannot unload plugin {}: it is in use by another thread or a remote client\n", name);
+            access->unlock();
+            return false;
+        }
         if (Screen::hasActiveScreens(this))
         {
             con.printerr("Cannot unload plugin {}: has active viewscreens\n", name);

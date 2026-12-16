@@ -57,6 +57,7 @@ distribution.
 #include "modules/Textures.h"
 #include "modules/World.h"
 
+#include "df/enabler.h"
 #include "df/gamest.h"
 #include "df/global_objects.h"
 #include "df/graphic.h"
@@ -1692,6 +1693,13 @@ void Core::onUpdate(color_ostream &out)
     step_start_ms = p->getTickCount();
     Lua::Core::onUpdate(out);
     perf_counters.incCounter(perf_counters.update_lua_ms, step_start_ms);
+
+    // honor requests to bypass the fps limiter for this iteration (e.g.
+    // fastsaveload). staged viewscreens clear maxfps inside logic(), so it
+    // must be re-asserted after every mainloop() call, here at the tail of
+    // the async_loop iteration where the next tick-budget check will see it
+    if (maxfps_override.load(std::memory_order_relaxed) && df::global::enabler)
+        df::global::enabler->flag.bits.maxfps = true;
 }
 
 static void getFilesWithPrefixAndSuffix(const std::filesystem::path& folder, const std::string& prefix, const std::string& suffix, std::vector<std::filesystem::path>& result) {
@@ -2034,6 +2042,14 @@ void Core::setMortalMode(bool value) {
 
 bool Core::getMortalMode() {
     return mortal_mode.load();
+}
+
+void Core::setMaxfpsOverride(bool value) {
+    maxfps_override.exchange(value);
+}
+
+bool Core::getMaxfpsOverride() {
+    return maxfps_override.load();
 }
 
 void Core::setArmokTools(const std::vector<std::string> &tool_names) {

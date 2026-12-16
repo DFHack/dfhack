@@ -37,6 +37,9 @@ POSSIBILITY OF SUCH DAMAGE.
 
 #ifdef WIN32
 #define NOMINMAX
+#else
+#include <cerrno>
+#include <poll.h>
 #endif
 #include <cassert>
 #include <cstdint>
@@ -125,11 +128,12 @@ RPCService::RPCService()
 
 RPCService::~RPCService()
 {
-    if (holder)
-        holder->detach_connection(this);
-
     for (size_t i = 0; i < functions.size(); i++)
         delete functions[i];
+
+    // last: the functions' code is in the plugin, which may be unloaded as soon as it is detached
+    if (holder)
+        holder->detach_connection(this);
 }
 
 ServerFunctionBase *RPCService::getFunction(const std::string &name)
@@ -266,6 +270,35 @@ void ServerConnection::Accepted(CActiveSocket* socket)
         },  socket}.detach();
 }
 
+// Wait until the client sends something (or closes); false once the server is blocked. A client bound to a
+// plugin keeps it from unloading, so on exit an idle connection must end: wait in steps rather than in recv,
+// because on Windows nothing short of closing the socket wakes a thread blocked in recv.
+bool ServerConnection::waitForRequest()
+{
+    const auto fd = socket->GetSocketDescriptor();
+    while (true) {
+        {
+            std::lock_guard<std::mutex> lock{ServerMain::access_};
+            if (ServerMain::blocked_)
+                return false;
+        }
+#ifdef WIN32
+        fd_set readable;
+        FD_ZERO(&readable);
+        FD_SET(fd, &readable);
+        timeval timeout{0, 250000};
+        int ready = select(0, &readable, nullptr, nullptr, &timeout);
+#else
+        pollfd p{fd, POLLIN, 0};
+        int ready = poll(&p, 1, 250);
+        if (ready < 0 && errno == EINTR)
+            continue;
+#endif
+        if (ready != 0)
+            return true; // data, end of stream or an error: the read reports it
+    }
+}
+
 void ServerConnection::threadFn()
 {
     color_ostream_proxy out(Core::getInstance().getConsole());
@@ -303,6 +336,9 @@ void ServerConnection::threadFn()
     std::cerr << "Client connection established." << endl;
 
     while (!in_error) {
+        if (!waitForRequest())
+            break;
+
         // Read the message
         RPCMessageHeader header;
 

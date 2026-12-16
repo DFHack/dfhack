@@ -125,11 +125,12 @@ RPCService::RPCService()
 
 RPCService::~RPCService()
 {
-    if (holder)
-        holder->detach_connection(this);
-
     for (size_t i = 0; i < functions.size(); i++)
         delete functions[i];
+
+    // last: the functions' code is in the plugin, which may be unloaded as soon as it is detached
+    if (holder)
+        holder->detach_connection(this);
 }
 
 ServerFunctionBase *RPCService::getFunction(const std::string &name)

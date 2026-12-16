@@ -200,7 +200,6 @@ namespace DFHack
     private:
         RefLock * access;
         std::vector <PluginCommand> commands;
-        std::vector <RPCService*> services;
         std::filesystem::path path;
         std::string name;
         DFLibrary * plugin_lib;

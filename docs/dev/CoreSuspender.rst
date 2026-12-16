@@ -180,6 +180,20 @@ In practice, most entry points already arrange this for you:
   inside ``Core::Update`` and are implicitly in a suspended context. A
   ``CoreSuspender`` there is redundant but harmless (the mutex is recursive;
   ``EventManager::manageEvents`` does exactly this defensively).
+- ``plugin_init`` runs suspended. So do ``plugin_shutdown`` and the plugin's
+  global destructors when its library is closed, except during DFHack's own
+  shutdown, when the core is no longer valid. By the time
+  ``plugin_shutdown`` runs, the plugin's commands, Lua functions, event
+  handlers and ``plugin_onupdate`` are no longer called. Because the core is
+  held, ``plugin_shutdown`` must not wait for a thread that is blocked on a
+  suspender: have such threads use ``ConditionalCoreSuspender`` and check
+  their stop flag between attempts.
+- Unloading a plugin waits for calls into it to return. A caller that already
+  holds the core (the simulation thread, e.g. a command typed into
+  ``gui/launcher``, or a plugin command that runs ``reload``) or that is
+  serving an RPC request (e.g. ``dfhack-run``) cannot wait for calls that need
+  the core or the RPC server, so there the unload fails if a call into the
+  plugin has not returned or a remote client is bound to it.
 
 So the lock is *your* responsibility mainly when you create your own thread,
 register an ``unlocked`` command or ``SF_DONT_SUSPEND`` RPC method, or write
@@ -214,10 +228,15 @@ If you only want to *opportunistically* take the lock, use
 ``ConditionalCoreSuspender``.
 
 **While holding locks that suspended-context code also needs.** Classic
-lock-ordering deadlock: the code comment in ``Plugin::unload`` exists because
-holding the plugin ``access`` lock while the ``CoreSuspender`` destructs can
-deadlock against the simulation thread's bookkeeping. Establish and follow a
-lock order; when in doubt, release other locks before acquiring the suspend.
+lock-ordering deadlock: the simulation thread takes a plugin's ``access`` lock
+(e.g. when overlay Lua calls the plugin's ``isEnabled``), so ``Plugin::unload``
+acquires the core before ``access`` and never while holding it. Likewise,
+code holding the core takes the plugin manager's lock (``enable``,
+``require('plugins.x')``), so the plugin manager never waits for the core
+while holding its own lock. New code that takes more than one of these locks
+must take them in this order: core, then the plugin manager's lock, then a
+plugin's ``access``. Elsewhere, establish and follow a lock order; when in
+doubt, release other locks before acquiring the suspend.
 
 **While waiting on input or on another thread.** Holding the lock across
 ``lineedit``-style input waits, thread joins, or blocking IPC freezes the

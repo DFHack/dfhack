@@ -6444,7 +6444,7 @@ It has the following attributes:
 
 The displayed text is refreshed and rewrapped whenever the widget bounds change.
 To force a refresh (to pick up changes in the string that ``text_to_wrap``
-returns, for example), all ``updateLayout()`` on this widget or on a widget that
+returns, for example), call ``updateLayout()`` on this widget or on a widget that
 contains this widget.
 
 TooltipLabel class

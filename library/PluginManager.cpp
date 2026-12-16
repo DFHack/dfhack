@@ -52,6 +52,7 @@ distribution.
 #include <iostream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -115,13 +116,12 @@ struct Plugin::RefLock
             wakeup->notify_one();
         mut->unlock();
     }
+    // caller must hold mut; it is still held on return
     void wait()
     {
-        std::unique_lock<std::mutex> lock{*mut,  std::defer_lock};
-        while(refcount)
-        {
-            wakeup->wait(lock);
-        }
+        std::unique_lock<std::mutex> lock{*mut, std::adopt_lock};
+        wakeup->wait(lock, [this]{ return refcount == 0; });
+        lock.release();
     }
     std::condition_variable * wakeup;
     std::mutex * mut;
@@ -249,6 +249,8 @@ bool Plugin::load(color_ostream &con)
         {
             if (state == PS_BROKEN)
                 con.printerr("Plugin {} is broken - cannot be loaded\n", name);
+            else
+                con.printerr("Cannot load plugin {}: it is being loaded or unloaded\n", name);
             return false;
         }
         state = PS_LOADING;
@@ -396,11 +398,37 @@ bool Plugin::load(color_ostream &con)
 
 bool Plugin::unload(color_ostream &con)
 {
-    // get the mutex
+    // Lock order: take the core (CoreSuspender) before access, never while
+    // holding access, because the core's owner (e.g. the simulation thread
+    // running overlay Lua) may be blocked waiting for access. Once
+    // Core::Shutdown has started, the core is not valid and is not suspended.
+    // A plugin that is not loaded has nothing to shut down, so only wait for
+    // the core if it is loaded, and check again once we have it, since another
+    // thread may have loaded it meanwhile.
+    const bool caller_blocks_calls = Core::getInstance().isSuspended() || ServerMain::servingRequest();
+    std::optional<CoreSuspender> suspend;
     access->lock();
+    while (state == PS_LOADED && !suspend && Core::getInstance().isValid())
+    {
+        access->unlock();
+        suspend.emplace();
+        access->lock();
+    }
     // if we are actually loaded
     if (state == PS_LOADED)
     {
+        // Calls in flight must finish before unloading, and they may need the core
+        // (a plugin command waiting for it) or the RPC server (a remote client's
+        // binding lasts until it disconnects, and its requests wait for the lock
+        // every request holds). A caller that holds either could wait for them
+        // forever, so refuse. While access is held no call can start, so the count
+        // cannot change until PS_UNLOADING stops new calls.
+        if (caller_blocks_calls && suspend && access->refcount > 0)
+        {
+            con.printerr("Cannot unload plugin {}: it is in use (a call into it has not returned, or a remote client is bound to it)\n", name);
+            access->unlock();
+            return false;
+        }
         if (Screen::hasActiveScreens(this))
         {
             con.printerr("Cannot unload plugin {}: has active viewscreens\n", name);
@@ -416,33 +444,31 @@ bool Plugin::unload(color_ostream &con)
             access->unlock();
             return false;
         }
-        // wait for all calls to finish
-        access->wait();
+        // no new calls from here on, except the game's state changes, loads and saves (see on_state_change)
+        // and the plugin's Lua functions (until reset_lua below); wait for the calls in flight, which may
+        // need the core to finish
         state = PS_UNLOADING;
-        // only attempt to unload site or world data if the core is in a valid state
+        access->unlock();
+        suspend.reset();
+        access->lock();
+        access->wait();
+        access->unlock();
         if (Core::getInstance().isValid())
+            suspend.emplace();
+        access->lock();
+        // only attempt to unload site or world data if the core is in a valid state
+        if (suspend)
         {
-            // enter suspend
-            access->unlock();
-            {
-                CoreSuspender suspend;
-                access->lock();
-                if (Core::getInstance().isMapLoaded() && plugin_save_site_data && World::IsSiteLoaded() && plugin_save_site_data(con) != CR_OK)
-                    con.printerr("Plugin {} has failed to save site data.\n", name);
-                if (Core::getInstance().isWorldLoaded() && plugin_save_world_data && plugin_save_world_data(con) != CR_OK)
-                    con.printerr("Plugin {} has failed to save world data.\n", name);
-                // holding the access lock while releasing the CoreSuspender creates a deadlock risk
-                access->unlock();
-            }
-            access->lock();
+            if (Core::getInstance().isMapLoaded() && plugin_save_site_data && World::IsSiteLoaded() && plugin_save_site_data(con) != CR_OK)
+                con.printerr("Plugin {} has failed to save site data.\n", name);
+            if (Core::getInstance().isWorldLoaded() && plugin_save_world_data && plugin_save_world_data(con) != CR_OK)
+                con.printerr("Plugin {} has failed to save world data.\n", name);
         }
-        // notify plugin about shutdown, if it has a shutdown function
-        command_result cr = CR_OK;
-        if(plugin_shutdown)
-            cr = plugin_shutdown(con);
-        // cleanup...
+        // close every way back into the plugin before its shutdown code runs;
+        // the Lua wrappers check these pointers, not state
         plugin_is_enabled = 0;
         plugin_onupdate = 0;
+        plugin_onstatechange = 0;
         plugin_save_world_data = 0;
         plugin_save_site_data = 0;
         plugin_load_world_data = 0;
@@ -450,9 +476,21 @@ bool Plugin::unload(color_ostream &con)
         reset_lua();
         parent->unregisterCommands(this);
         commands.clear();
+        // after the Lua functions are gone: they could register handlers while the core was released
+        EventManager::unregisterAll(this);
+        access->unlock();
 
+        // the core is held, as for plugin_init and the plugin's own disable path, so
+        // shutdown may touch DF state; access is not, so nothing can block on it
+        command_result cr = CR_OK;
+        if(plugin_shutdown)
+            cr = plugin_shutdown(con);
+
+        // dlclose runs static destructors, which remove any interposes still applied
         bool closed_safely = (cr == CR_OK) && ClosePlugin(plugin_lib);
+        suspend.reset();
 
+        access->lock();
         if (closed_safely) {
             state = PS_UNLOADED;
         }
@@ -471,6 +509,8 @@ bool Plugin::unload(color_ostream &con)
     }
     else if (state == PS_BROKEN)
         con.printerr("Plugin {} is broken - cannot be unloaded\n", name);
+    else
+        con.printerr("Cannot unload plugin {}: it is being loaded or unloaded\n", name);
     access->unlock();
     return false;
 }
@@ -592,11 +632,14 @@ command_result Plugin::set_enabled(color_ostream &out, bool enable)
     return cr;
 }
 
+// While an unload waits for calls to finish (PS_UNLOADING), the plugin still gets the game's state changes, loads
+// and saves, as it did before the wait released the core: otherwise, if a world is unloaded or loaded meanwhile, it
+// would save the old world's data into the new one.
 command_result Plugin::on_state_change(color_ostream &out, state_change_event event)
 {
     command_result cr = CR_NOT_IMPLEMENTED;
     access->lock_add();
-    if(state == PS_LOADED && plugin_onstatechange)
+    if((state == PS_LOADED || state == PS_UNLOADING) && plugin_onstatechange)
     {
         cr = plugin_onstatechange(out, event);
         Lua::Core::Reset(out, "plugin_onstatechange");
@@ -609,7 +652,7 @@ command_result Plugin::save_world_data(color_ostream &out)
 {
     command_result cr = CR_NOT_IMPLEMENTED;
     access->lock_add();
-    if(state == PS_LOADED && plugin_save_world_data)
+    if((state == PS_LOADED || state == PS_UNLOADING) && plugin_save_world_data)
     {
         cr = plugin_save_world_data(out);
         Lua::Core::Reset(out, "plugin_save_world_data");
@@ -622,7 +665,7 @@ command_result Plugin::save_site_data(color_ostream &out)
 {
     command_result cr = CR_NOT_IMPLEMENTED;
     access->lock_add();
-    if(state == PS_LOADED && plugin_save_site_data)
+    if((state == PS_LOADED || state == PS_UNLOADING) && plugin_save_site_data)
     {
         cr = plugin_save_site_data(out);
         Lua::Core::Reset(out, "plugin_save_site_data");
@@ -635,7 +678,7 @@ command_result Plugin::load_world_data(color_ostream &out)
 {
     command_result cr = CR_NOT_IMPLEMENTED;
     access->lock_add();
-    if(state == PS_LOADED && plugin_load_world_data)
+    if((state == PS_LOADED || state == PS_UNLOADING) && plugin_load_world_data)
     {
         cr = plugin_load_world_data(out);
         Lua::Core::Reset(out, "plugin_load_world_data");
@@ -648,7 +691,7 @@ command_result Plugin::load_site_data(color_ostream &out)
 {
     command_result cr = CR_NOT_IMPLEMENTED;
     access->lock_add();
-    if(state == PS_LOADED && plugin_load_site_data)
+    if((state == PS_LOADED || state == PS_UNLOADING) && plugin_load_site_data)
     {
         cr = plugin_load_site_data(out);
         Lua::Core::Reset(out, "plugin_load_site_data");
@@ -959,12 +1002,20 @@ void PluginManager::refresh()
     }
 }
 
+// load, unload and reload hold plugin_mutex only to find the plugin, never while
+// Plugin::load or Plugin::unload takes the core: threads that hold the core take
+// plugin_mutex (e.g. Commands::enable). Each plugin's state keeps a load and an
+// unload of the same plugin from overlapping.
+
 bool PluginManager::load (const string &name)
 {
-    std::lock_guard<std::recursive_mutex> lock{*plugin_mutex};
-    if (!(*this)[name] && !addPlugin(name))
-        return false;
-    Plugin *p = (*this)[name];
+    Plugin *p;
+    {
+        std::lock_guard<std::recursive_mutex> lock{*plugin_mutex};
+        if (!(*this)[name] && !addPlugin(name))
+            return false;
+        p = (*this)[name];
+    }
     if (!p)
     {
         Core::printerr("Plugin failed to register: {}\n", name);
@@ -975,7 +1026,6 @@ bool PluginManager::load (const string &name)
 
 bool PluginManager::loadAll()
 {
-    std::lock_guard<std::recursive_mutex> lock{*plugin_mutex};
     auto files = listPlugins();
     bool ok = true;
     // load all plugins in hack/plugins
@@ -989,23 +1039,28 @@ bool PluginManager::loadAll()
 
 bool PluginManager::unload (const string &name)
 {
-    std::lock_guard<std::recursive_mutex> lock{*plugin_mutex};
-    if (!(*this)[name])
+    Plugin *p = (*this)[name];
+    if (!p)
     {
         Core::printerr("Plugin does not exist: {}\n", name);
         return false;
     }
-    return (*this)[name]->unload(core->getConsole());
+    return p->unload(core->getConsole());
 }
 
 bool PluginManager::unloadAll()
 {
-    std::lock_guard<std::recursive_mutex> lock{*plugin_mutex};
-    bool ok = true;
     // only try to unload plugins that are in all_plugins
-    for (auto it = begin(); it != end(); ++it)
+    std::vector<string> names;
     {
-        if (!unload(it->first))
+        std::lock_guard<std::recursive_mutex> lock{*plugin_mutex};
+        for (auto it = begin(); it != end(); ++it)
+            names.push_back(it->first);
+    }
+    bool ok = true;
+    for (auto &name : names)
+    {
+        if (!unload(name))
             ok = false;
     }
     return ok;
@@ -1015,7 +1070,6 @@ bool PluginManager::reload (const string &name)
 {
     // equivalent to "unload(name); load(name);" if plugin is recognized,
     // "load(name);" otherwise
-    std::lock_guard<std::recursive_mutex> lock{*plugin_mutex};
     if (!(*this)[name])
         return load(name);
     if (!unload(name))
@@ -1025,7 +1079,6 @@ bool PluginManager::reload (const string &name)
 
 bool PluginManager::reloadAll()
 {
-    std::lock_guard<std::recursive_mutex> lock{*plugin_mutex};
     bool ok = true;
     if (!unloadAll())
         ok = false;

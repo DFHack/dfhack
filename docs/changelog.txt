@@ -60,12 +60,16 @@ Template for new versions:
 
 ## Fixes
 - Core: Windows console now opens CONOUT$/CONIN$ directly instead of relying on inherited standard handles, fixing blank console output and a possible crash when DF is launched from a shell with redirected standard streams (issue #5972)
+- Core: unloading or reloading a plugin no longer deadlocks when the plugin's shutdown code waits for the core while the simulation thread is calling into the plugin (e.g. an overlay checking whether it is enabled)
+- Core: ``load``, ``unload`` and ``reload`` no longer deadlock against ``enable`` or ``require('plugins.x')`` run from another thread
+- Core: ``unload`` and ``reload`` run from within the game (``gui/launcher``, scripts, the hotkeys menu) or over RPC (e.g. ``dfhack-run``) now fail if the plugin is in use, e.g. by a remote client, instead of freezing the game or all RPC until that client disconnects, or for good; the reason is printed to the DFHack console
 
 ## Misc Improvements
 
 ## Documentation
 
 ## API
+- ``plugin_shutdown`` now runs with the core suspended (except during DFHack's own shutdown), after the plugin's commands, Lua functions and ``plugin_onupdate`` are disabled; it must not wait for a thread that is blocked on a ``CoreSuspender``
 
 ## Lua
 

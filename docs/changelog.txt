@@ -63,6 +63,7 @@ Template for new versions:
 - Core: ``load``, ``unload`` and ``reload`` no longer deadlock against ``enable`` or ``require('plugins.x')`` run from another thread
 - Core: ``unload`` and ``reload`` run from within the game (``gui/launcher``, scripts, the hotkeys menu) or over RPC (e.g. ``dfhack-run``) now fail if the plugin is in use, e.g. by a remote client, instead of freezing the game or all RPC until that client disconnects, or for good; the reason is printed to the DFHack console
 - Core: unloading a plugin while a remote client bound to it disconnects (e.g. Armok Vision and ``RemoteFortressReader``) can no longer crash the game
+- Core: DF no longer hangs on exit while a remote client is connected to a plugin (e.g. to ``RemoteFortressReader``) but not sending requests
 
 ## Misc Improvements
 

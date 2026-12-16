@@ -63,6 +63,7 @@ Template for new versions:
 - Core: unloading or reloading a plugin no longer deadlocks when the plugin's shutdown code waits for the core while the simulation thread is calling into the plugin (e.g. an overlay checking whether it is enabled)
 - Core: ``load``, ``unload`` and ``reload`` no longer deadlock against ``enable`` or ``require('plugins.x')`` run from another thread
 - Core: ``unload`` and ``reload`` run from within the game (``gui/launcher``, scripts, the hotkeys menu) or over RPC (e.g. ``dfhack-run``) now fail if the plugin is in use, e.g. by a remote client, instead of freezing the game or all RPC until that client disconnects, or for good; the reason is printed to the DFHack console
+- Materials: change ``MaterialInfo::getToken()`` to report creature and plant materials in Bay12's canonical format (i.e. starting with CREATURE_MAT: and PLANT_MAT:, respectively)
 
 ## Misc Improvements
 

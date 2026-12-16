@@ -2167,14 +2167,19 @@ bool Core::IsAlias(const std::string &name)
 bool Core::RunAlias(color_ostream &out, const std::string &name,
     const std::vector<std::string> &parameters, command_result &result)
 {
-    std::lock_guard<std::recursive_mutex> lock(alias_mutex);
-    if (!IsAlias(name))
+    std::string first;
+    std::vector<std::string> parts;
     {
-        return false;
-    }
+        // not held while the command runs: the command may wait for the core, and a thread holding the core may need it
+        std::lock_guard<std::recursive_mutex> lock(alias_mutex);
+        if (!IsAlias(name))
+        {
+            return false;
+        }
 
-    const std::string &first = aliases[name][0];
-    std::vector<std::string> parts(aliases[name].begin() + 1, aliases[name].end());
+        first = aliases[name][0];
+        parts.assign(aliases[name].begin() + 1, aliases[name].end());
+    }
     parts.insert(parts.end(), parameters.begin(), parameters.end());
     result = runCommand(out, first, parts);
     return true;

@@ -97,6 +97,7 @@
 #include "df/occupation.h"
 #include "df/plotinfost.h"
 #include "df/poetic_form.h"
+#include "df/populacest.h"
 #include "df/proj_itemst.h"
 #include "df/proj_list_link.h"
 #include "df/proj_unitst.h"
@@ -1017,6 +1018,43 @@ struct Scanner
             for (auto nemid : nemesis->companions)
                 if (!df::nemesis_record::find(nemid))
                     report("{}: dangling subord_nemid entry {}", nctx, nemid);
+        }
+
+        // site residency: a nemesis may be listed in the populace of at most
+        // one site, and at most once in that site's vector. the vector is
+        // sorted (scripts use erase_sorted on it), so ordering matters too
+        if (world->world_data)
+        {
+            std::unordered_map<int32_t, int32_t> resident_site; // nemesis id -> site id
+            for (auto site : world->world_data->sites)
+            {
+                if (!site)
+                    continue;
+                std::string sctx = fmt::format("site {}", site->id);
+                std::unordered_set<int32_t> seen_here;
+                int64_t prev_nemid = INT64_MIN;
+                for (auto nemid : site->populace.nemesis)
+                {
+                    if (!seen_here.insert(nemid).second)
+                        report("{}: populace.nemesis_id lists nemesis {} "
+                               "twice", sctx, nemid);
+                    if (nemid < prev_nemid)
+                        report("{}: populace.nemesis_id is not sorted (id {} "
+                               "follows {}); binsearch lookups may fail",
+                               sctx, nemid, prev_nemid);
+                    prev_nemid = nemid;
+                    if (!df::nemesis_record::find(nemid))
+                        report("{}: populace.nemesis_id entry {} does not "
+                               "resolve to a nemesis", sctx, nemid);
+                    auto it = resident_site.find(nemid);
+                    if (it == resident_site.end())
+                        resident_site[nemid] = site->id;
+                    else if (it->second != site->id)
+                        report("nemesis {}: listed in populace.nemesis_id of "
+                               "both site {} and site {}", nemid, it->second,
+                               site->id);
+                }
+            }
         }
     }
 

@@ -57,6 +57,7 @@ distribution.
 #include "modules/Textures.h"
 #include "modules/World.h"
 
+#include "df/enabler.h"
 #include "df/gamest.h"
 #include "df/global_objects.h"
 #include "df/graphic.h"
@@ -1692,6 +1693,13 @@ void Core::onUpdate(color_ostream &out)
     step_start_ms = p->getTickCount();
     Lua::Core::onUpdate(out);
     perf_counters.incCounter(perf_counters.update_lua_ms, step_start_ms);
+
+    // honor requests to bypass the fps limiter for this iteration (e.g.
+    // fastsaveload). staged viewscreens clear maxfps inside logic(), so it
+    // must be re-asserted after every mainloop() call, here at the tail of
+    // the async_loop iteration where the next tick-budget check will see it
+    if (maxfps_override.load(std::memory_order_relaxed) && df::global::enabler)
+        df::global::enabler->flag.bits.maxfps = true;
 }
 
 static void getFilesWithPrefixAndSuffix(const std::filesystem::path& folder, const std::string& prefix, const std::string& suffix, std::vector<std::filesystem::path>& result) {
@@ -2036,6 +2044,14 @@ bool Core::getMortalMode() {
     return mortal_mode.load();
 }
 
+void Core::setMaxfpsOverride(bool value) {
+    maxfps_override.exchange(value);
+}
+
+bool Core::getMaxfpsOverride() {
+    return maxfps_override.load();
+}
+
 void Core::setArmokTools(const std::vector<std::string> &tool_names) {
     std::lock_guard<std::mutex> lock(armok_mutex);
     armok_tools.clear();
@@ -2167,14 +2183,19 @@ bool Core::IsAlias(const std::string &name)
 bool Core::RunAlias(color_ostream &out, const std::string &name,
     const std::vector<std::string> &parameters, command_result &result)
 {
-    std::lock_guard<std::recursive_mutex> lock(alias_mutex);
-    if (!IsAlias(name))
+    std::string first;
+    std::vector<std::string> parts;
     {
-        return false;
-    }
+        // not held while the command runs: the command may wait for the core, and a thread holding the core may need it
+        std::lock_guard<std::recursive_mutex> lock(alias_mutex);
+        if (!IsAlias(name))
+        {
+            return false;
+        }
 
-    const std::string &first = aliases[name][0];
-    std::vector<std::string> parts(aliases[name].begin() + 1, aliases[name].end());
+        first = aliases[name][0];
+        parts.assign(aliases[name].begin() + 1, aliases[name].end());
+    }
     parts.insert(parts.end(), parameters.begin(), parameters.end());
     result = runCommand(out, first, parts);
     return true;

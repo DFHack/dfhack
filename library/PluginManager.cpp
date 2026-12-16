@@ -216,6 +216,10 @@ Plugin::~Plugin()
     {
         unload(Core::getInstance().getConsole());
     }
+    // a refused unload can leave a remote client bound; it detaches once the server is blocked
+    access->lock();
+    access->wait();
+    access->unlock();
     delete access;
 }
 

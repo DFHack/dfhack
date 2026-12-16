@@ -94,3 +94,17 @@ function test.dump_pos_parses_coords()
     expect.eq(2, opts.dump_pos.y)
     expect.eq(90, opts.dump_pos.z)
 end
+
+-- unloading a plugin from the game thread while one of its commands is running is refused: waiting for that command
+-- to return would wait for this same thread forever
+function test.unload_refused_while_command_runs()
+    local status
+    mock.patch(dignow, 'parse_commandline', function()
+        status = select(2, dfhack.run_command_silent('unload', 'dig-now'))
+        qerror('stop dig-now here')
+    end, function()
+        dfhack.run_command_silent('dig-now')
+    end)
+    expect.eq(CR_FAILURE, status)
+    expect.table_eq({'dig-now'}, dfhack.internal.listCommands('dig-now'))
+end

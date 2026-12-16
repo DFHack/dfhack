@@ -201,14 +201,14 @@ addMaterial("GLASS_GREEN",{0.1,0.9,0.5})
 addMaterial("GLASS_CLEAR",{0.5,0.95,0.9})
 addMaterial("GLASS_CRYSTAL",{0.75,0.95,0.95})
 --        Plants
-addMaterial("PLANT:TOWER_CAP",nil,{0.65,0.65,0.65},6)
-addMaterial("PLANT:MUSHROOM_CUP_DIMPLE",nil,{0.03,0.03,0.5},3)
-addMaterial("PLANT:CAVE MOSS",nil,{0.1,0.1,0.4},2)
-addMaterial("PLANT:MUSHROOM_HELMET_PLUMP",nil,{0.2,0.1,0.6},2)
+addMaterial("PLANT_MAT:TOWER_CAP",nil,{0.65,0.65,0.65},6)
+addMaterial("PLANT_MAT:MUSHROOM_CUP_DIMPLE",nil,{0.03,0.03,0.5},3)
+addMaterial("PLANT_MAT:CAVE MOSS",nil,{0.1,0.1,0.4},2)
+addMaterial("PLANT_MAT:MUSHROOM_HELMET_PLUMP",nil,{0.2,0.1,0.6},2)
 --        inorganics
 addMaterial("INORGANIC:ADAMANTINE",{0.1,0.3,0.3},{0.1,0.3,0.3},4)
 --        creature stuff
-addMaterial("CREATURE:DRAGON:BLOOD",nil,{0.6,0.1,0.1},4)
+addMaterial("CREATURE_MAT:DRAGON:BLOOD",nil,{0.6,0.1,0.1},4)
 addGems()
 --buildings
 addBuilding("Statue",{1,1,1},{0.9,0.75,0.3},8)

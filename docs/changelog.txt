@@ -55,6 +55,7 @@ Template for new versions:
 # Future
 
 ## New Tools
+- ``fastsaveload``: bypasses the FPS limiter while the game is saving or loading (the staged save/load screens clear ``enabler_flag::MAXFPS`` every frame; this re-asserts it while they are active)
 
 ## New Features
 
@@ -63,6 +64,7 @@ Template for new versions:
 - Core: ``load``, ``unload`` and ``reload`` no longer deadlock against ``enable`` or ``require('plugins.x')`` run from another thread
 - Core: ``unload`` and ``reload`` run from within the game (``gui/launcher``, scripts, the hotkeys menu) or over RPC (e.g. ``dfhack-run``) now fail if the plugin is in use, e.g. by a remote client, instead of freezing the game or all RPC until that client disconnects, or for good; the reason is printed to the DFHack console
 - `overlay`: a plugin accessory Lua module that fails to load correctly now generates a diagnostic instead of breaking `overlay` entirely
+- Materials: change ``MaterialInfo::getToken()`` to report creature and plant materials in Bay12's canonical format (i.e. starting with CREATURE_MAT: and PLANT_MAT:, respectively)
 
 ## Misc Improvements
 

@@ -328,9 +328,9 @@ std::string MaterialInfo::getToken() const
     case Inorganic:
         return "INORGANIC:" + inorganic->id;
     case Creature:
-        return "CREATURE:" + creature->creature_id + ":" + material->id;
+        return "CREATURE_MAT:" + creature->creature_id + ":" + material->id;
     case Plant:
-        return "PLANT:" + plant->id + ":" + material->id;
+        return "PLANT_MAT:" + plant->id + ":" + material->id;
     default:
         return fmt::format("INVALID_MODE:{}:{}", type, index);
     }

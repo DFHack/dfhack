@@ -171,46 +171,30 @@ namespace DFHack
             blankout(tmp, inf.dwSize.X, 0, inf.dwCursorPosition.Y);
             free(tmp);
             COORD coord = {0, inf.dwCursorPosition.Y}; // Windows uses 0-based coordinates
-            SetConsoleCursorPosition(GetStdHandle(STD_OUTPUT_HANDLE), coord);
+            SetConsoleCursorPosition(console_out, coord);
         }
         void gotoxy(int x, int y)
         {
             COORD coord = {(SHORT)(x-1), (SHORT)(y-1)}; // Windows uses 0-based coordinates
-            SetConsoleCursorPosition(GetStdHandle(STD_OUTPUT_HANDLE), coord);
+            SetConsoleCursorPosition(console_out, coord);
         }
 
         void color(int index)
         {
-            HANDLE hConsole = GetStdHandle(STD_OUTPUT_HANDLE);
-            SetConsoleTextAttribute(hConsole, index == COLOR_RESET ? default_attributes : index);
+            SetConsoleTextAttribute(console_out, index == COLOR_RESET ? default_attributes : index);
         }
 
         void reset_color( void )
         {
-            HANDLE hConsole = GetStdHandle(STD_OUTPUT_HANDLE);
-            SetConsoleTextAttribute(hConsole, default_attributes);
+            SetConsoleTextAttribute(console_out, default_attributes);
         }
 
         void cursor(bool enable)
         {
-            if(enable)
-            {
-                HANDLE hConsoleOutput;
-                CONSOLE_CURSOR_INFO structCursorInfo;
-                hConsoleOutput = GetStdHandle( STD_OUTPUT_HANDLE );
-                GetConsoleCursorInfo( hConsoleOutput, &structCursorInfo ); // Get current cursor size
-                structCursorInfo.bVisible = TRUE;
-                SetConsoleCursorInfo( hConsoleOutput, &structCursorInfo );
-            }
-            else
-            {
-                HANDLE hConsoleOutput;
-                CONSOLE_CURSOR_INFO structCursorInfo;
-                hConsoleOutput = GetStdHandle( STD_OUTPUT_HANDLE );
-                GetConsoleCursorInfo( hConsoleOutput, &structCursorInfo ); // Get current cursor size
-                structCursorInfo.bVisible = FALSE;
-                SetConsoleCursorInfo( hConsoleOutput, &structCursorInfo );
-            }
+            CONSOLE_CURSOR_INFO structCursorInfo;
+            GetConsoleCursorInfo( console_out, &structCursorInfo ); // Get current cursor size
+            structCursorInfo.bVisible = enable ? TRUE : FALSE;
+            SetConsoleCursorInfo( console_out, &structCursorInfo );
         }
 
         void blankout(const char* str, size_t len, int x, int y)
@@ -496,32 +480,54 @@ bool Console::init(bool)
     SetConsoleCP(CP_UTF8);
     SetConsoleOutputCP(CP_UTF8);
 
+    // Get console handles. When we own the console we open CONOUT$/CONIN$
+    // directly: the process standard handles may be valid but point
+    // elsewhere (e.g. inherited from a parent shell, or rebound to the
+    // stdout.log/stderr.log files by our earlier freopen calls), and
+    // AllocConsole does not replace valid handles. Using the standard
+    // handles there would write all console output to the wrong target.
+    if (d->console_owned)
+    {
+        d->console_out = CreateFileA("CONOUT$", GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        d->console_in = CreateFileA("CONIN$", GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        // fix up the standard handles to match, so anything else that uses
+        // them (e.g. system("cls") below) also reaches the real console
+        SetStdHandle(STD_OUTPUT_HANDLE, d->console_out);
+        SetStdHandle(STD_ERROR_HANDLE, d->console_out);
+        SetStdHandle(STD_INPUT_HANDLE, d->console_in);
+    }
+    else
+    {
+        d->console_out = GetStdHandle(STD_OUTPUT_HANDLE);
+        d->console_in = GetStdHandle(STD_INPUT_HANDLE);
+    }
+
     // set the screen buffer to be big enough to let us scroll text
-    GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &coninfo);
+    GetConsoleScreenBufferInfo(d->console_out, &coninfo);
     d->default_attributes = coninfo.wAttributes;
     if (d->console_owned)
     {
         coninfo.dwSize.Y = MAX_CONSOLE_LINES;  // How many lines do you want to have in the console buffer
-        SetConsoleScreenBufferSize(GetStdHandle(STD_OUTPUT_HANDLE), coninfo.dwSize);
+        SetConsoleScreenBufferSize(d->console_out, coninfo.dwSize);
     }
 
     // redirect unbuffered STDOUT to the console
-    d->console_out = GetStdHandle(STD_OUTPUT_HANDLE);
     lStdHandle = (intptr_t)d->console_out;
     hConHandle = _open_osfhandle(lStdHandle, _O_TEXT);
     d->dfout_C = _fdopen( hConHandle, "w" );
     setvbuf( d->dfout_C, NULL, _IONBF, 0 );
 
     // redirect unbuffered STDIN to the console
-    d->console_in = GetStdHandle(STD_INPUT_HANDLE);
     lStdHandle = (intptr_t)d->console_in;
     hConHandle = _open_osfhandle(lStdHandle, _O_TEXT);
     fp = _fdopen( hConHandle, "r" );
     *stdin = *fp;
     setvbuf( stdin, NULL, _IONBF, 0 );
-    GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE),&oldMode);
+    GetConsoleMode(d->console_in,&oldMode);
     newMode = oldMode | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT | ENABLE_LINE_INPUT;
-    SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE),newMode);
+    SetConsoleMode(d->console_in,newMode);
     SetConsoleCtrlHandler(NULL,true);
     std::ios::sync_with_stdio();
 

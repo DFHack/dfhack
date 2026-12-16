@@ -292,6 +292,12 @@ local function load_widget(name, widget_class)
 end
 
 local function load_widgets(env_name, env)
+    if type(env) ~= 'table' then
+        dfhack.printerr(
+                ('error loading overlay widgets from "%s": module env is malformed')
+                :format(env_name))
+        return
+    end
     local overlay_widgets = env[OVERLAY_WIDGETS_VAR]
     if not overlay_widgets then return end
     if type(overlay_widgets) ~= 'table' then

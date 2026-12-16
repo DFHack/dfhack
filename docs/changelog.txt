@@ -60,12 +60,12 @@ Template for new versions:
 ## New Features
 
 ## Fixes
+- Core: Windows console now opens CONOUT$/CONIN$ directly instead of relying on inherited standard handles, fixing blank console output and a possible crash when DF is launched from a shell with redirected standard streams (issue #5972)
 - Core: running an alias from the console, a keybinding or over RPC no longer freezes the game when the game runs a command (e.g. from ``repeat`` or ``gui/launcher``) while the alias's command is waiting for the core
 - Core: unloading or reloading a plugin no longer deadlocks when the plugin's shutdown code waits for the core while the simulation thread is calling into the plugin (e.g. an overlay checking whether it is enabled)
 - Core: ``load``, ``unload`` and ``reload`` no longer deadlock against ``enable`` or ``require('plugins.x')`` run from another thread
 - Core: ``unload`` and ``reload`` run from within the game (``gui/launcher``, scripts, the hotkeys menu) or over RPC (e.g. ``dfhack-run``) now fail if the plugin is in use, e.g. by a remote client, instead of freezing the game or all RPC until that client disconnects, or for good; the reason is printed to the DFHack console
-- Core: unloading a plugin while a remote client bound to it disconnects (e.g. Armok Vision and ``RemoteFortressReader``) can no longer crash the game
-- Core: DF no longer hangs on exit while a remote client is connected to a plugin (e.g. to ``RemoteFortressReader``) but not sending requests
+- `overlay`: a plugin accessory Lua module that fails to load correctly now generates a diagnostic instead of breaking `overlay` entirely
 - Materials: change ``MaterialInfo::getToken()`` to report creature and plant materials in Bay12's canonical format (i.e. starting with CREATURE_MAT: and PLANT_MAT:, respectively)
 
 ## Misc Improvements

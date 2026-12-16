@@ -119,7 +119,7 @@ command_result df_changeitem(color_ostream &out, vector <string> & parameters)
         else if (p == "material" || p == "m" )
         {
             // must be followed by material RAW id
-            // (string like 'INORGANIC:GRANITE', 'PLANT:MAPLE:WOOD', ...)
+            // (string like 'INORGANIC:GRANITE', 'PLANT_MAT:MAPLE:WOOD', ...)
             if(i == parameters.size()-1)
             {
                 out.printerr("no material specified!\n");

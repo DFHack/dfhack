@@ -55,10 +55,16 @@ Template for new versions:
 # Future
 
 ## New Tools
+- ``fastsaveload``: bypasses the FPS limiter while the game is saving or loading (the staged save/load screens clear ``enabler_flag::MAXFPS`` every frame; this re-asserts it while they are active)
 
 ## New Features
 
 ## Fixes
+- Core: running an alias from the console, a keybinding or over RPC no longer freezes the game when the game runs a command (e.g. from ``repeat`` or ``gui/launcher``) while the alias's command is waiting for the core
+- Core: unloading or reloading a plugin no longer deadlocks when the plugin's shutdown code waits for the core while the simulation thread is calling into the plugin (e.g. an overlay checking whether it is enabled)
+- Core: ``load``, ``unload`` and ``reload`` no longer deadlock against ``enable`` or ``require('plugins.x')`` run from another thread
+- Core: ``unload`` and ``reload`` run from within the game (``gui/launcher``, scripts, the hotkeys menu) or over RPC (e.g. ``dfhack-run``) now fail if the plugin is in use, e.g. by a remote client, instead of freezing the game or all RPC until that client disconnects, or for good; the reason is printed to the DFHack console
+- Materials: change ``MaterialInfo::getToken()`` to report creature and plant materials in Bay12's canonical format (i.e. starting with CREATURE_MAT: and PLANT_MAT:, respectively)
 - Core: files that start with a UTF-8 byte order mark are now read correctly: mod ``info.txt`` files, script ``--@`` annotations and short help lines, ``.init`` files and other scripts run with `script`, ``dfhack-config/script-paths.txt``, and JSON config files read from Lua (e.g. ``overlay.json``)
 - `ls`: scripts that start with ``--@`` (or LuaLS ``---@``) annotations now take their short help from the first comment line after them instead of showing the annotation; scripts whose first line starts their help block now show the right short help, and `help` also shows their long help and tags
 - `help`: on Linux, scripts saved with Windows (CRLF) line endings now show their long help and tags
@@ -68,6 +74,7 @@ Template for new versions:
 ## Documentation
 
 ## API
+- ``plugin_shutdown`` now runs with the core suspended (except during DFHack's own shutdown), after the plugin's commands, Lua functions and ``plugin_onupdate`` are disabled; it must not wait for a thread that is blocked on a ``CoreSuspender``
 
 ## Lua
 

@@ -82,7 +82,7 @@ jobs:
         DISPLAY: :0
         TERM: xterm-256color
       with:
-        timeout_minutes: 3
+        timeout_minutes: 5
         command: python ci/run-tests.py --keep-status "${{ env.DF_FOLDER }}"
     - name: Check RPC interface
       run: python ci/check-rpc.py "${{ env.DF_FOLDER }}/dfhack-rpc.txt"

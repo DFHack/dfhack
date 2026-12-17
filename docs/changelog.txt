@@ -55,6 +55,24 @@ Template for new versions:
 # Future
 
 ## New Tools
+
+## New Features
+
+## Fixes
+
+## Misc Improvements
+
+## Documentation
+
+## API
+
+## Lua
+
+## Removed
+
+# 53.18-r1
+
+## New Tools
 - ``fastsaveload``: bypasses the FPS limiter while the game is saving or loading (the staged save/load screens clear ``enabler_flag::MAXFPS`` every frame; this re-asserts it while they are active)
 
 ## New Features

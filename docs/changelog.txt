@@ -67,6 +67,9 @@ Template for new versions:
 - Core: ``unload`` and ``reload`` run from within the game (``gui/launcher``, scripts, the hotkeys menu) or over RPC (e.g. ``dfhack-run``) now fail if the plugin is in use, e.g. by a remote client, instead of freezing the game or all RPC until that client disconnects, or for good; the reason is printed to the DFHack console
 - `overlay`: a plugin accessory Lua module that fails to load correctly now generates a diagnostic instead of breaking `overlay` entirely
 - Materials: change ``MaterialInfo::getToken()`` to report creature and plant materials in Bay12's canonical format (i.e. starting with CREATURE_MAT: and PLANT_MAT:, respectively)
+- Core: files that start with a UTF-8 byte order mark are now read correctly: mod ``info.txt`` files, script ``--@`` annotations and short help lines, ``.init`` files and other scripts run with `script`, ``dfhack-config/script-paths.txt``, and JSON config files read from Lua (e.g. ``overlay.json``)
+- `ls`: scripts that start with ``--@`` (or LuaLS ``---@``) annotations now take their short help from the first comment line after them instead of showing the annotation; scripts whose first line starts their help block now show the right short help, and `help` also shows their long help and tags
+- `help`: on Linux, scripts saved with Windows (CRLF) line endings now show their long help and tags
 
 ## Misc Improvements
 

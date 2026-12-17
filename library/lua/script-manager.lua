@@ -116,6 +116,7 @@ function get_mod_info_metadata(mod_path, tags)
 
     local values = {}
     for line in lines do
+        line = line:gsub('^\xEF\xBB\xBF', '') -- strip UTF-8 BOM
         local _,_,info_tag = line:find('^%[([^:]+):')
         if not info_tag or not tag_regexes[info_tag] then
             goto continue

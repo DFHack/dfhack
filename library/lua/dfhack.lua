@@ -992,7 +992,7 @@ function Script:get_flags()
         self._flags = {}
         local f = io.open(self.path)
         for line in f:lines() do
-            local at_tag = line:match('^%-%-@(.+)')
+            local at_tag = line:gsub('^\xEF\xBB\xBF', ''):match('^%-%-@(.+)') -- ignore UTF-8 BOM
             if not at_tag then goto continue end
             local chunk = load(at_tag, self.path, 't', self._flags)
             if chunk then

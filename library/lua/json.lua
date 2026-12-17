@@ -40,7 +40,7 @@ function decode_file(path, ...)
     end
     local contents = f:read('*all')
     f:close()
-    return decode(contents, ...) or {}
+    return decode((contents:gsub('^\xEF\xBB\xBF', '')), ...) or {} -- ignore UTF-8 BOM
 end
 
 local _file = defclass()

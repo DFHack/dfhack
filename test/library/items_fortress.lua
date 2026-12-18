@@ -87,6 +87,27 @@ function test.getContainedItems_ref_identity()
     end
 end
 
+function test.getOuterContainerRef()
+    local container, children = find_item_with_children(1)
+    expect.ne(container, nil, 'no container found')
+    if not container then return end
+    -- the container may itself be held by a unit or another item
+    local outer = dfhack.items.getOuterContainerRef(container)
+    local ref = dfhack.items.getOuterContainerRef(children[1])
+    expect.eq('number', type(ref.type))
+    expect.eq(outer.type, ref.type)
+    expect.eq(outer.object, ref.object)
+    -- an item that nothing holds is its own outer container
+    local items = df.global.world.items.all
+    for i = 0, #items - 1 do
+        if not items[i].flags.in_inventory and not items[i].flags.removed then
+            expect.eq(df.specific_ref_type.ITEM_GENERAL, dfhack.items.getOuterContainerRef(items[i]).type)
+            return
+        end
+    end
+    expect.fail('no loose item found')
+end
+
 -- getGeneralRef returns the child-side contained_in_item ref pointing back
 -- at the container.
 function test.getGeneralRef()

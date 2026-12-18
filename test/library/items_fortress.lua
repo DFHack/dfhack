@@ -97,6 +97,15 @@ function test.getOuterContainerRef()
     expect.eq('number', type(ref.type))
     expect.eq(outer.type, ref.type)
     expect.eq(outer.object, ref.object)
+    -- an item that nothing holds is its own outer container
+    local items = df.global.world.items.all
+    for i = 0, #items - 1 do
+        if not items[i].flags.in_inventory and not items[i].flags.removed then
+            expect.eq(df.specific_ref_type.ITEM_GENERAL, dfhack.items.getOuterContainerRef(items[i]).type)
+            return
+        end
+    end
+    expect.fail('no loose item found')
 end
 
 -- getGeneralRef returns the child-side contained_in_item ref pointing back

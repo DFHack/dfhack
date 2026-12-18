@@ -354,6 +354,9 @@ static int dfhack_persistent_get_site_data_string(lua_State *L) {
 }
 
 static int dfhack_persistent_save_site_data_string(lua_State *L) {
+    CoreSuspender suspend;
+    if (!World::IsSiteLoaded())
+        return 0; // no site to save to, e.g. in the arena
     return dfhack_persistent_save_data_string(L, World::GetPersistentSiteData);
 }
 

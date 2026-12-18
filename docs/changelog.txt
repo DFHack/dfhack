@@ -59,6 +59,7 @@ Template for new versions:
 ## New Features
 
 ## Fixes
+- Translation: names and professions that start with an accented letter (e.g. ``é``, ``ö``) are now capitalized like DF does, instead of left lowercase (issue #2855)
 
 ## Misc Improvements
 

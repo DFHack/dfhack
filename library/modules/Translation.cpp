@@ -30,6 +30,7 @@ distribution.
 #include "Core.h"
 #include "Error.h"
 #include "DataDefs.h"
+#include "MiscUtils.h"
 
 #include "modules/Translation.h"
 #include "modules/Random.h"
@@ -86,13 +87,13 @@ std::string Translation::capitalize(const std::string &str, bool all_words)
 
     if (!upper.empty())
     {
-        upper[0] = toupper(upper[0]);
+        upper[0] = toupper_cp437(upper[0]);
 
         if (all_words)
         {
             for (size_t i = 1; i < upper.size(); i++)
-                if (isspace(upper[i-1]))
-                    upper[i] = toupper(upper[i]);
+                if (isspace((unsigned char)upper[i-1]))
+                    upper[i] = toupper_cp437(upper[i]);
         }
     }
 

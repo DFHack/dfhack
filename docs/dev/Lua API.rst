@@ -762,7 +762,8 @@ arbitrary Lua tables.
 
   Persists the given ``data`` (usually a table; can be of arbitrary complexity and depth)
   in the world save, associated with the current site and the given ``key``.
-  If no site is loaded (e.g. in the arena), nothing is saved.
+  If no site is loaded (e.g. in the arena, or in adventure mode while the
+  adventurer is not in a site), nothing is saved.
 
 * ``dfhack.persistent.saveSiteDataString(key, data_str)``
 

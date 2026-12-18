@@ -59,7 +59,7 @@ Template for new versions:
 ## New Features
 
 ## Fixes
-- `buildingplan`: no longer tries to save its quick filters in the arena, which has no site to save them to
+- `buildingplan`: no longer tries to save its quick filters on loading an arena
 
 ## Misc Improvements
 

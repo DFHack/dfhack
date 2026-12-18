@@ -59,6 +59,7 @@ Template for new versions:
 ## New Features
 
 ## Fixes
+- ``dfhack.items.getOuterContainerRef`` and ``dfhack.units.getOuterContainerRef``: the ``type`` field is now the ``df.specific_ref_type`` value instead of ``true``
 
 ## Misc Improvements
 

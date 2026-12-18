@@ -87,6 +87,18 @@ function test.getContainedItems_ref_identity()
     end
 end
 
+function test.getOuterContainerRef()
+    local container, children = find_item_with_children(1)
+    expect.ne(container, nil, 'no container found')
+    if not container then return end
+    -- the container may itself be held by a unit or another item
+    local outer = dfhack.items.getOuterContainerRef(container)
+    local ref = dfhack.items.getOuterContainerRef(children[1])
+    expect.eq('number', type(ref.type))
+    expect.eq(outer.type, ref.type)
+    expect.eq(outer.object, ref.object)
+end
+
 -- getGeneralRef returns the child-side contained_in_item ref pointing back
 -- at the container.
 function test.getGeneralRef()

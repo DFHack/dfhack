@@ -75,6 +75,7 @@ TEST_F(LuaPushTest, PushVectorPointer)
     lua_pop(L, 1);
 }
 
+// Regression test for https://github.com/DFHack/dfhack/issues/5341
 TEST_F(LuaPushTest, PushEnumField)
 {
     // an enum_field with no Push overload of its own converted to its enum

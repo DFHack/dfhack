@@ -59,6 +59,7 @@ Template for new versions:
 ## New Features
 
 ## Fixes
+- `prospector`: ``prospect -s trees`` now lists the wood in trees instead of a total of 0 when shrubs are not also shown (issue #5347)
 
 ## Misc Improvements
 

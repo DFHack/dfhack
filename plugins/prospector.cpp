@@ -776,7 +776,7 @@ static command_result map_prospector(color_ostream &con,
 
                 // Check plants this way, as the other way wasn't getting them all
                 // and we can check visibility more easily here
-                if (options.shrubs)
+                if (options.shrubs || options.trees)
                 {
                     auto block = Maps::getBlockColumn(b_x,b_y);
                     vector<df::plant *> *plants = block ? &block->plants : NULL;

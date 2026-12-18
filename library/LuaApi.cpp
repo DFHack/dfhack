@@ -319,7 +319,7 @@ static int dfhack_persistent_get_data_string(lua_State *L, get_data_fn get_data)
 
 typedef PersistentDataItem (*raw_get_data_fn)(const string &, bool);
 
-static int dfhack_persistent_save_data_string(lua_State *L, raw_get_data_fn get_data) {
+static int dfhack_persistent_save_data_string(lua_State *L, raw_get_data_fn get_data, bool (*can_save)() = nullptr) {
     CoreSuspender suspend;
 
     const char *key = lua_tostring(L, 1);
@@ -328,6 +328,8 @@ static int dfhack_persistent_save_data_string(lua_State *L, raw_get_data_fn get_
     const char *str = lua_tostring(L, 2);
     if (!str)
         luaL_argerror(L, 2, "no data string specified");
+    if (can_save && !can_save())
+        return 0;
 
     PersistentDataItem data = get_data(key, true);
     if (!data.isValid())
@@ -354,7 +356,8 @@ static int dfhack_persistent_get_site_data_string(lua_State *L) {
 }
 
 static int dfhack_persistent_save_site_data_string(lua_State *L) {
-    return dfhack_persistent_save_data_string(L, World::GetPersistentSiteData);
+    // with no site to save to, e.g. in the arena, saving does nothing
+    return dfhack_persistent_save_data_string(L, World::GetPersistentSiteData, World::IsSiteLoaded);
 }
 
 static int dfhack_persistent_delete_site_data(lua_State *L) {

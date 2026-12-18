@@ -59,14 +59,17 @@ Template for new versions:
 ## New Features
 
 ## Fixes
+- `buildingplan`: no longer tries to save its quick filters on loading an arena
 
 ## Misc Improvements
 
 ## Documentation
+- Lua API: the persisted-state example skips the arena by checking ``dfhack.world.isFortressMode()`` instead of ``df.global.gamemode``
 
 ## API
 
 ## Lua
+- ``dfhack.persistent.saveSiteData``, ``dfhack.persistent.saveSiteDataString``: when no site is loaded (e.g. in the arena), save nothing instead of raising an error
 
 ## Removed
 

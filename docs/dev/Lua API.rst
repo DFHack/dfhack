@@ -762,11 +762,13 @@ arbitrary Lua tables.
 
   Persists the given ``data`` (usually a table; can be of arbitrary complexity and depth)
   in the world save, associated with the current site and the given ``key``.
+  If no site is loaded (e.g. in the arena, or in adventure mode while the
+  adventurer is not in a site), nothing is saved.
 
 * ``dfhack.persistent.saveSiteDataString(key, data_str)``
 
   Persists the given string in the world save, associated with the current site
-  and the given ``key``.
+  and the given ``key``. If no site is loaded, nothing is saved.
 
 * ``dfhack.persistent.deleteSiteData(key)``
 
@@ -779,8 +781,8 @@ arbitrary Lua tables.
 * ``dfhack.persistent.saveWorldDataString(key, data_str)``
 * ``dfhack.persistent.deleteWorldData(key)``
 
-  Same semantics as for the ``Site`` functions, but will associated the data
-  with the global world context.
+  Same semantics as for the ``Site`` functions, but associate the data with the
+  global world context. Saving when no world is loaded raises an error.
 
 * ``dfhack.persistent.getUnsavedSeconds()``
 
@@ -7925,7 +7927,7 @@ loaded. For example::
     state = state or get_default_state()
 
     dfhack.onStateChange[GLOBAL_KEY] = function(sc)
-        if sc ~= SC_MAP_LOADED or df.global.gamemode ~= df.game_mode.DWARF then
+        if sc ~= SC_MAP_LOADED or not dfhack.world.isFortressMode() then
             return
         end
         -- retrieve state saved in game. merge with default state so config

@@ -173,6 +173,29 @@ DFhackCExport command_result plugin_load_site_data (color_ostream &out) {
     DEBUG(control,out).print("loading persisted enabled state: {}\n",
                             is_enabled ? "true" : "false");
     World::GetPersistentSiteData(&watched_burrows, BURROW_CONFIG_KEY_PREFIX, true);
+    // an older autochop could write one burrow's config into another burrow's record; keep
+    // the config it showed for each burrow (the first by key) and file it under its own key
+    map<int, vector<int>> shown;
+    bool damaged = false;
+    for (auto &c : watched_burrows) {
+        int id = c.get_int(BURROW_CONFIG_ID);
+        damaged |= c.key() != BURROW_CONFIG_KEY_PREFIX + int_to_string(id);
+        if (!shown.count(id)) {
+            auto &ints = shown[id];
+            for (size_t i = 0; i < PersistentDataItem::NumInts; ++i)
+                ints.push_back(c.get_int(i));
+        }
+    }
+    if (damaged) {
+        for (auto &c : watched_burrows)
+            World::DeletePersistentData(c);
+        for (auto &[id, ints] : shown) {
+            auto c = World::AddPersistentSiteData(BURROW_CONFIG_KEY_PREFIX + int_to_string(id));
+            for (size_t i = 0; i < ints.size(); ++i)
+                c.set_int(i, ints[i]);
+        }
+        World::GetPersistentSiteData(&watched_burrows, BURROW_CONFIG_KEY_PREFIX, true);
+    }
     index_burrow_configs();
     validate_burrow_configs(out);
 

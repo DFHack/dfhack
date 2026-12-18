@@ -60,6 +60,7 @@ Template for new versions:
 
 ## Fixes
 - `autochop`: clearing one burrow's settings no longer makes later burrows read or overwrite each other's settings (issue #5368)
+- `autochop`: burrow settings that older versions mixed up are repaired when the fort loads, so each burrow chops by the settings shown for it (issue #5368)
 
 ## Misc Improvements
 

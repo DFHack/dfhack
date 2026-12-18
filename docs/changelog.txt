@@ -69,7 +69,7 @@ Template for new versions:
 ## API
 
 ## Lua
-- ``dfhack.persistent.saveSiteData``: when no site is loaded (e.g. in the arena), saves nothing instead of raising an error
+- ``dfhack.persistent.saveSiteData``, ``dfhack.persistent.saveSiteDataString``: when no site is loaded (e.g. in the arena), save nothing instead of raising an error
 
 ## Removed
 

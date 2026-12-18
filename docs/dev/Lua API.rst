@@ -780,8 +780,8 @@ arbitrary Lua tables.
 * ``dfhack.persistent.saveWorldDataString(key, data_str)``
 * ``dfhack.persistent.deleteWorldData(key)``
 
-  Same semantics as for the ``Site`` functions, but will associated the data
-  with the global world context.
+  Same semantics as for the ``Site`` functions, but associate the data with the
+  global world context. Saving when no world is loaded raises an error.
 
 * ``dfhack.persistent.getUnsavedSeconds()``
 

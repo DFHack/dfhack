@@ -306,6 +306,8 @@ public:
             return df::unit_labor::NONE;
 
         df::building* bld = get_building_from_job(j);
+        if (!bld)
+            return df::unit_labor::NONE;
         switch (bld->getType())
         {
         case df::building_type::NONE:
@@ -419,6 +421,8 @@ public:
     df::unit_labor get_labor(df::job* j)
     {
         df::building* bld = get_building_from_job(j);
+        if (!bld)
+            return df::unit_labor::NONE;
         df::building_type type = bld->getType();
 
         switch (type)
@@ -536,6 +540,8 @@ public:
     df::unit_labor get_labor(df::job* j)
     {
         df::building* bld = get_building_from_job(j);
+        if (!bld)
+            return df::unit_labor::NONE;
         if (bld->getType() == df::building_type::Workshop)
         {
             df::workshop_type type = ((df::building_workshopst*)(bld))->type;
@@ -547,6 +553,8 @@ public:
                 // made at a craftsdwarf's workshop
                 if (j->job_type == df::job_type::ConstructBlocks)
                     return df::unit_labor::STONECUTTER;
+                if (j->job_items.elements.empty())
+                    return df::unit_labor::NONE;
                 df::item_type jobitem = j->job_items.elements[0]->item_type;
                 switch (jobitem)
                 {

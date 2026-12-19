@@ -1538,7 +1538,10 @@ local function encode_value(self, value, parents, etc, options, indent, for_key)
          --
          return "-1e+9999"
       else
-         return tostring(value)
+         -- tostring uses the C runtime's current locale (LC_NUMERIC), which DF sets from the system settings (e.g. "0,5").
+         -- Its output is only digits, signs, 'e' and the decimal point, so this replaces just the decimal point,
+         -- which can be more than one byte (U+066B in Persian).
+         return (tostring(value):gsub('[^%d%-%+eE]+', '.'))
       end
 
    elseif type(value) == 'boolean' then

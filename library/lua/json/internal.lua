@@ -1538,7 +1538,8 @@ local function encode_value(self, value, parents, etc, options, indent, for_key)
          --
          return "-1e+9999"
       else
-         return tostring(value)
+         -- tostring uses the C runtime's current locale (LC_NUMERIC), which DF sets from the system settings (e.g. "0,5")
+         return (tostring(value):gsub('[^%d%-%+eE]+', '.'))
       end
 
    elseif type(value) == 'boolean' then

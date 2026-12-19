@@ -59,6 +59,7 @@ Template for new versions:
 ## New Features
 
 ## Fixes
+- `autolabor`: no longer crashes DF on a make job whose workshop is gone or that has no job items
 
 ## Misc Improvements
 

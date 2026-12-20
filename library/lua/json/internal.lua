@@ -1540,7 +1540,7 @@ local function encode_value(self, value, parents, etc, options, indent, for_key)
       else
          -- tostring uses the C runtime's current locale (LC_NUMERIC), which DF sets from the system settings (e.g. "0,5").
          -- Its output is only digits, signs, 'e' and the decimal point, so this replaces just the decimal point,
-         -- which can be more than one byte (U+066B in Persian).
+         -- which can be more than one byte (U+066B in Pashto, ps_AF on Linux).
          return (tostring(value):gsub('[^%d%-%+eE]+', '.'))
       end
 

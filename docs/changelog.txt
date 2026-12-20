@@ -59,6 +59,7 @@ Template for new versions:
 ## New Features
 
 ## Fixes
+- Core: JSON written from Lua (``dfhack.persistent.saveWorldData``/``saveSiteData``, ``json.encode``, config files) now always writes number values with ``.`` as the decimal point; with a system locale such as Ukrainian or German, numbers like ``0.5`` were written as ``0,5``, so saved data could no longer be read, or read back wrong in a list
 
 ## Misc Improvements
 

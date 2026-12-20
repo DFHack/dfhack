@@ -59,6 +59,7 @@ Template for new versions:
 ## New Features
 
 ## Fixes
+- Core: commands given on the DF command line (e.g. ``"Dwarf Fortress.exe" +load-save region1``) run once with their arguments again, instead of running forever without arguments and hanging the game on startup
 
 ## Misc Improvements
 

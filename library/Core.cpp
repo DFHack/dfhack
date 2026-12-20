@@ -1477,8 +1477,9 @@ bool Core::InitSimulationThread()
             if (first.length() > 0 && first[0] == '+')
             {
                 std::vector<std::string> cmd;
-                for (const auto& arg : args)
+                for (++it; it != args.end(); ++it)
                 {
+                    const std::string & arg = *it;
                     if (!arg.empty() && arg[0] == '+')
                     {
                         break;

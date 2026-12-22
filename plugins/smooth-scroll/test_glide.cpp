@@ -58,16 +58,16 @@ void check_cover(const map_glide &g, int32_t zoom, const copies *c = nullptr) {
         // The same map tile in DF's arrays. Zooms here are multiples of 4, so tiles are even.
         const int32_t x = (px - sx) / t, y = (py - sy) / t;
         for (size_t j = 0; j < ghost.value_or(g.ghost_count); ++j)
-            assert(!held(x + g.ghost_x[j], y + g.ghost_y[j]));
+            assert(!held(x + g.ghost_offset_x[j], y + g.ghost_offset_y[j]));
         if (ghost) {
-            assert(tx == x + g.ghost_x[*ghost] && ty == y + g.ghost_y[*ghost]);
+            assert(tx == x + g.ghost_offset_x[*ghost] && ty == y + g.ghost_offset_y[*ghost]);
             assert(!c || (*c)[*ghost][size_t(tx * dim_y + ty)]);
         } else {
             // Only near a corner: no further in than the copies are off on that axis.
             int32_t far_x = 0, far_y = 0;
             for (size_t j = 0; j < g.ghost_count; ++j) {
-                far_x = std::max(far_x, std::abs(g.ghost_x[j]));
-                far_y = std::max(far_y, std::abs(g.ghost_y[j]));
+                far_x = std::max(far_x, std::abs(g.ghost_offset_x[j]));
+                far_y = std::max(far_y, std::abs(g.ghost_offset_y[j]));
             }
             assert(std::min(x, dim_x - 1 - x) < far_x && std::min(y, dim_y - 1 - y) < far_y);
             assert(tx == std::clamp(x, 0, dim_x - 1) && ty == std::clamp(y, 0, dim_y - 1));
@@ -187,7 +187,7 @@ void test_moves_no_key_made() {
     assert(near(s.g.x.lag, 7.5f));
     assert(s.g.add_ghost(10, 0, dim_x, dim_y));
     s.g.glide_to_camera(10, 0, 5100);
-    assert(near(s.g.x.lag, 17.5f) && near(s.g.x.rate, 0.175f));
+    assert(near(s.g.x.lag, 17.5f) && near(s.g.x.catch_up_speed, 0.175f));
     check_cover(s.g, 128);
     assert(s.g.add_ghost(10, 0, dim_x, dim_y));
     s.g.glide_to_camera(10, 0, 5101);
@@ -257,8 +257,8 @@ void test_minimap() {
 void test_keys() {
     constexpr size_t w = 26, d = 7, v = 25, shift = 225;
     held_keys h;
-    const auto set = [&](size_t code, bool down) {
-        h.key_event(code, down);
+    const auto set = [&](size_t code, bool is_down) {
+        h.key_event(code, is_down);
         h.next_frame();
     };
     h.next_frame();
@@ -308,16 +308,16 @@ void test_keys() {
     h = {};
     h.key_event(82, true);
     h.key_event(0, true);
-    assert(h.press(up, false) && h.scrolling[up].code == 82 && h.known[up] == 82);
+    assert(h.press(up, false) && h.scroll_keys[up].code == 82 && h.known_codes[up] == 82);
 
     // A script's key while two others are down tells nothing about the key for up.
     h = {};
     h.key_event(d, true);
     h.key_event(v, true);
     h.press(up, false);
-    h.scrolling = {};
+    h.scroll_keys = {};
     h.key_event(w, true);
-    assert(h.press(up, false) && h.scrolling[up].code == w);
+    assert(h.press(up, false) && h.scroll_keys[up].code == w);
 
     // Two keys down before DF handles either: each direction still gets its own key.
     for (const bool up_first : {false, true})

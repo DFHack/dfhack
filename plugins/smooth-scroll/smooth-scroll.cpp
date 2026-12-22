@@ -562,7 +562,7 @@ DFhackCExport command_result plugin_enable(color_ostream &out, bool enable) {
         std::lock_guard<std::mutex> lock(mtx);
         fill.valid = false;
         std::lock_guard<std::mutex> keys(key_mtx);
-        held.scrolling = {};
+        held.scroll_keys = {};
         glide.jump_to_camera();
     }
     is_enabled = enable;

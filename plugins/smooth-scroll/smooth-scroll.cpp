@@ -134,7 +134,7 @@ struct past_viewport {
 // DF already keeps the array fill (simulation thread) and the draw (render thread) apart;
 // the mutex makes that certain for this state.
 std::mutex mtx;
-smooth_scroll::map_glide glide;
+smooth_scroll::drawn_map map;
 smooth_scroll::minimap_redraw minimap;
 std::mutex key_mtx; // for held: a key event can come in while the feed hook runs
 smooth_scroll::held_keys held;
@@ -205,7 +205,7 @@ int slot_of(const df::graphic_viewportst *vp) {
 // How far the map is drawn from its place now, in pixels. DF applies a zoom or resize after the
 // fill: until the next fill the map is drawn as is. Call with mtx held.
 std::pair<int32_t, int32_t> shift_now(int32_t zoom) {
-    return fill.same_size(zoom, gps->main_viewport) ? glide.shift_px(zoom) : std::make_pair(0, 0);
+    return fill.same_size(zoom, gps->main_viewport) ? map.shift_px(zoom) : std::make_pair(0, 0);
 }
 
 // Runs on the simulation thread just before a map screen fills the viewport arrays. DF draws
@@ -226,20 +226,20 @@ void before_fill() {
     const df::graphic_viewportst *main = gps->main_viewport;
     scrolled = main && (push_x || push_y);
     if (!push_x)
-        glide.x.catch_up(ms);
+        map.lag_x.catch_up(ms);
     if (!push_y)
-        glide.y.catch_up(ms);
+        map.lag_y.catch_up(ms);
     const int32_t x = *window_x, y = *window_y;
     if (scrolled &&
-        (!fill.on_level(*window_z) || x != fill.x || y != fill.y || glide.lags_over_a_tile()))
-        glide.jump_to_camera(); // something else moved the camera: go on from there
+        (!fill.on_level(*window_z) || x != fill.x || y != fill.y || map.lags_over_a_tile()))
+        map.jump_to_camera(); // something else moved the camera: go on from there
     // DF's own limits for the camera: half a view past the edge of the map.
     if (scrolled && push_x)
-        *window_x = glide.x.scroll(*window_x, v * float(push_x), ms, -(main->dim_x / 2),
-                                   world->map.x_count - main->dim_x / 2 - 1);
+        *window_x = map.lag_x.scroll(*window_x, v * float(push_x), ms, -(main->dim_x / 2),
+                                     world->map.x_count - main->dim_x / 2 - 1);
     if (scrolled && push_y)
-        *window_y = glide.y.scroll(*window_y, v * float(push_y), ms, -(main->dim_y / 2),
-                                   world->map.y_count - main->dim_y / 2 - 1);
+        *window_y = map.lag_y.scroll(*window_y, v * float(push_y), ms, -(main->dim_y / 2),
+                                     world->map.y_count - main->dim_y / 2 - 1);
     if (minimap.next_frame(*window_x != x || *window_y != y, scrolled, now)) {
         game->minimap.update = 1;
         game->minimap.mustmake = 1;
@@ -262,8 +262,8 @@ void after_fill() {
                            main->screentexpos_old == fill.buf && now - fill.ms < stale_ms;
     const int32_t dx = x - fill.x, dy = y - fill.y;
     if (!same_view) {
-        glide.jump_to_camera();
-    } else if ((dx || dy) && glide.add_past_view(dx, dy, main->dim_x, main->dim_y)) {
+        map.jump_to_camera();
+    } else if ((dx || dy) && map.add_past_view(dx, dy, main->dim_x, main->dim_y)) {
         for (size_t s = 0; s < slots; ++s) {
             auto &g = past_views[s];
             std::rotate(g.rbegin(), g.rbegin() + 1, g.rend()); // reuse the oldest for the new one
@@ -275,7 +275,7 @@ void after_fill() {
                 g[0].valid = false;
         }
         if (!scrolled)
-            glide.glide_to_camera(dx, dy, now);
+            map.glide_to_camera(dx, dy, now);
     }
     for (size_t s = 0; s < slots; ++s)
         fill.drawn[s] = drawn_vp(s) != nullptr;
@@ -470,16 +470,17 @@ struct renderer_hook : df::renderer_2d_base {
         origin_y = base_y + sy;
         INTERPOSE_NEXT(update_full_viewport)(vp);
         const int32_t zoom = viewport_zoom_factor;
-        glide.each_uncovered_tile(zoom, vp->dim_x, vp->dim_y, sx, sy,
-                                  [&](std::optional<size_t> past_view, int32_t tx, int32_t ty,
-                                      int32_t px, int32_t py) {
-            past_viewport *g = past_view ? &past_views[slot][*past_view] : nullptr;
-            if (g && (!g->valid || g->vp.dim_x != vp->dim_x || g->vp.dim_y != vp->dim_y))
+        map.each_uncovered_tile(zoom, vp->dim_x, vp->dim_y, sx, sy,
+                                [&](std::optional<size_t> past_view, int32_t tx, int32_t ty,
+                                    int32_t px, int32_t py) {
+            past_viewport *past = past_view ? &past_views[slot][*past_view] : nullptr;
+            if (past && (!past->valid || past->vp.dim_x != vp->dim_x ||
+                         past->vp.dim_y != vp->dim_y))
                 return;
             // update_viewport_tile draws tile n at origin + tile_px(n).
             origin_x = base_x + px - tile_px(zoom, tx);
             origin_y = base_y + py - tile_px(zoom, ty);
-            update_viewport_tile(g ? &g->vp : vp, tx, ty);
+            update_viewport_tile(past ? &past->vp : vp, tx, ty);
         });
         origin_x = base_x + sx;
         origin_y = base_y + sy;
@@ -580,7 +581,7 @@ DFhackCExport command_result plugin_enable(color_ostream &out, bool enable) {
         fill.valid = false;
         std::lock_guard<std::mutex> keys(key_mtx);
         held.scroll_keys = {};
-        glide.jump_to_camera();
+        map.jump_to_camera();
     }
     is_enabled = enable;
     return CR_OK;

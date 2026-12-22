@@ -19,8 +19,9 @@
 //   tile_px                  where a column or row of tiles is on screen
 //   copy_tiles_leaving_view  copies the tiles that only the view before a camera move has
 //   held_keys                in which directions the player is scrolling now
-//   axis                     the lag along x or y, and how it shrinks
-//   map_glide                both axes, and the past views that fill the edge of the screen
+//   map_lag                  how far the map is behind the camera along x or y, and catching up
+//   drawn_map                the map as drawn on screen: its lag along x and y, and which past
+//                            views fill the edge that the lag uncovers
 //   minimap_redraw           how often DF redraws the minimap
 
 #include <algorithm>
@@ -203,20 +204,21 @@ private:
     }
 };
 
-// The map along x or y. The same three steps come back every frame: the camera is somewhere, the
-// map is lag tiles behind it, and the map moves a little closer.
-struct axis {
-    float lag = 0;            // camera minus map, in tiles: the map is drawn at camera - lag
+// How far the map is behind the camera in one direction: there is one of these for x and one for y.
+// For example, with the camera at tile 11 and the map drawn at 10.3 the lag is 0.7 tiles. Every
+// frame the map moves a little closer to the camera, so the lag shrinks.
+struct map_lag {
+    float tiles = 0;          // camera minus map; below 0 if the camera went left or up
     float catch_up_speed = 0; // how fast the lag shrinks, in tiles per ms
 
     // No key is held: the map moves on towards the camera for elapsed_ms, and stops there.
     void catch_up(uint32_t elapsed_ms) {
-        const float distance = std::min(catch_up_speed * float(elapsed_ms), std::fabs(lag));
-        lag -= std::copysign(distance, lag);
+        const float distance = std::min(catch_up_speed * float(elapsed_ms), std::fabs(tiles));
+        tiles -= std::copysign(distance, tiles);
     }
 
     // Sets the speed at which the map gets to the camera in this many ms.
-    void catch_up_within(uint32_t ms) { catch_up_speed = std::fabs(lag) / float(ms); }
+    void catch_up_within(uint32_t ms) { catch_up_speed = std::fabs(tiles) / float(ms); }
 
     // A key is held: the map moves at velocity (in tiles per ms, below 0 for left or up, never 0)
     // for elapsed_ms, and the camera goes to the next whole tile ahead of it. It has to be ahead:
@@ -228,23 +230,24 @@ struct axis {
         // camera would then go on to tile 6.
         constexpr float tolerance = 1e-3f;
         const bool forward = velocity > 0;
-        float map = float(camera) - lag + velocity * float(elapsed_ms);
+        float map = float(camera) - tiles + velocity * float(elapsed_ms);
         const float next_tile = forward ? std::ceil(map - tolerance) : std::floor(map + tolerance);
         camera = std::clamp(int32_t(next_tile), std::min(min_camera, camera),
                             std::max(max_camera, camera));
         map = forward ? std::min(map, float(camera)) : std::max(map, float(camera));
-        lag = float(camera) - map;
+        tiles = float(camera) - map;
         catch_up_speed = std::fabs(velocity);
         return camera;
     }
 };
 
-// Both axes of the map, and the past views that fill the edge of the screen while it lags. Only
-// the places of the past views are kept here; the caller keeps the tiles themselves.
-struct map_glide {
+// The map as it is drawn on screen: how far it lags behind the camera along x and y, and which past
+// views fill the edge of the screen that the lag uncovers. Only the places of the past views are
+// kept here; the caller keeps the tiles themselves.
+struct drawn_map {
     using offsets = std::array<int32_t, max_past_views>;
 
-    axis x, y;
+    map_lag lag_x, lag_y;
     uint32_t last_glide_start_ms = 0; // for camera moves no held key made
     size_t past_view_count = 0;       // past view 0 is the newest
     // How far the camera has moved since past view i was the view, so where to find a tile in it:
@@ -257,19 +260,19 @@ struct map_glide {
         const auto px = [zoom](float lag) { // a tile is zoom * 32 / 128 = zoom / 4 pixels
             return int32_t(std::lround(lag * float(zoom) / 4));
         };
-        return {px(x.lag), px(y.lag)};
+        return {px(lag_x.tiles), px(lag_y.tiles)};
     }
 
     // Whether the map is more than a tile behind, in a glide no held key made. A key pressed now
     // cannot go on from there: each tile it scrolls adds a past view, which would push out the ones
     // that the rest of the glide needs.
     bool lags_over_a_tile() const {
-        return std::fabs(x.lag) > 1 || std::fabs(y.lag) > 1;
+        return std::fabs(lag_x.tiles) > 1 || std::fabs(lag_y.tiles) > 1;
     }
 
     // Ends any glide: the map is drawn where the camera is.
     void jump_to_camera() {
-        x.lag = y.lag = 0;
+        lag_x.tiles = lag_y.tiles = 0;
         past_view_count = 0;
     }
 
@@ -300,11 +303,11 @@ struct map_glide {
         if (dx && dy)
             glide_diagonally(dx, dy);
         else if (dx)
-            glide_along(x, dx, past_offset_x, y, past_offset_y);
+            glide_along(lag_x, dx, past_offset_x, lag_y, past_offset_y);
         else
-            glide_along(y, dy, past_offset_y, x, past_offset_x);
-        x.catch_up_within(glide_ms);
-        y.catch_up_within(glide_ms);
+            glide_along(lag_y, dy, past_offset_y, lag_x, past_offset_x);
+        lag_x.catch_up_within(glide_ms);
+        lag_y.catch_up_within(glide_ms);
     }
 
     // Finds what to draw on the part of the screen that the view no longer covers, now that the
@@ -323,8 +326,8 @@ struct map_glide {
         };
         const auto newest_past_view_with = [&](int32_t tx, int32_t ty) -> std::optional<size_t> {
             for (size_t i = 0; i < past_view_count; ++i) {
-                const int32_t gx = tx + past_offset_x[i], gy = ty + past_offset_y[i];
-                if (gx >= 0 && gx < dim_x && gy >= 0 && gy < dim_y)
+                const int32_t past_x = tx + past_offset_x[i], past_y = ty + past_offset_y[i];
+                if (past_x >= 0 && past_x < dim_x && past_y >= 0 && past_y < dim_y)
                     return i;
             }
             return std::nullopt;
@@ -359,15 +362,15 @@ private:
     // Starts a glide for a camera move along one axis. A glide still going on is added to it, but
     // the map can only lag as far as there are past views to fill the edge. A past view from before
     // a move along the other axis lacks part of that edge, so it and the older ones do not count.
-    void glide_along(axis &along, int32_t tiles, const offsets &offset_along, axis &across,
+    void glide_along(map_lag &along, int32_t moved, const offsets &offset_along, map_lag &across,
                      const offsets &offset_across) {
         int32_t min_lag = 0, max_lag = 0;
         for (size_t i = 0; i < past_view_count && !offset_across[i]; ++i) {
             min_lag = std::min(min_lag, offset_along[i]);
             max_lag = std::max(max_lag, offset_along[i]);
         }
-        along.lag = std::clamp(along.lag + float(tiles), float(min_lag), float(max_lag));
-        across.lag = 0; // a glide along the other axis ends here
+        along.tiles = std::clamp(along.tiles + float(moved), float(min_lag), float(max_lag));
+        across.tiles = 0; // a glide along the other axis ends here
     }
 
     // Starts a glide for a camera move along both axes at once.
@@ -376,8 +379,8 @@ private:
     // corner would look wrong. To glide further, DF would have to fill the corners first.
     void glide_diagonally(int32_t dx, int32_t dy) {
         const bool single_step = std::abs(dx) == 1 && std::abs(dy) == 1;
-        x.lag = single_step ? std::clamp(x.lag + float(dx), -1.0f, 1.0f) : 0;
-        y.lag = single_step ? std::clamp(y.lag + float(dy), -1.0f, 1.0f) : 0;
+        lag_x.tiles = single_step ? std::clamp(lag_x.tiles + float(dx), -1.0f, 1.0f) : 0;
+        lag_y.tiles = single_step ? std::clamp(lag_y.tiles + float(dy), -1.0f, 1.0f) : 0;
     }
 };
 

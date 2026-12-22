@@ -32,7 +32,7 @@ void add_copies(copies &c, int32_t dx, int32_t dy) {
 // Checks that the map covers the viewport: every pixel drawn once, each uncovered tile from the
 // newest past view that holds it and has it copied, and a stand-in only for the corners of a
 // diagonal.
-void check_cover(const map_glide &g, int32_t zoom, const copies *c = nullptr) {
+void check_cover(const drawn_map &g, int32_t zoom, const copies *c = nullptr) {
     const auto [sx, sy] = g.shift_px(zoom);
     const int32_t t = tile_px(zoom, 1), w = tile_px(zoom, dim_x), h = tile_px(zoom, dim_y);
     std::vector<uint8_t> drawn(size_t(w * h), 0);
@@ -80,14 +80,14 @@ void check_cover(const map_glide &g, int32_t zoom, const copies *c = nullptr) {
 
 // The camera and the map as the plugin moves them, one call per frame.
 struct view {
-    map_glide g;
+    drawn_map g;
     int32_t x = 100, y = 100;
-    float map_x() const { return float(x) - g.x.lag; }
-    float map_y() const { return float(y) - g.y.lag; }
+    float map_x() const { return float(x) - g.lag_x.tiles; }
+    float map_y() const { return float(y) - g.lag_y.tiles; }
     void frame(float vx, float vy, uint32_t ms) {
         const int32_t px = x, py = y;
-        if (vx != 0) x = g.x.scroll(x, vx, ms, -12, 179); else g.x.catch_up(ms);
-        if (vy != 0) y = g.y.scroll(y, vy, ms, -8, 183); else g.y.catch_up(ms);
+        if (vx != 0) x = g.lag_x.scroll(x, vx, ms, -12, 179); else g.lag_x.catch_up(ms);
+        if (vy != 0) y = g.lag_y.scroll(y, vy, ms, -8, 183); else g.lag_y.catch_up(ms);
         if (x != px || y != py)
             assert(g.add_past_view(x - px, y - py, dim_x, dim_y));
     }
@@ -111,7 +111,8 @@ void test_held_key_moves_the_map() {
                 for (int i = 1; i <= frames; ++i) {
                     s.frame(v, 0, ms);
                     assert(near(s.map_x(), 100 + v * float(ms) * float(i)));
-                    assert(s.g.x.lag * (v > 0 ? 1 : -1) > -2e-3f && std::fabs(s.g.x.lag) < 1);
+                    assert(s.g.lag_x.tiles * (v > 0 ? 1 : -1) > -2e-3f);
+                    assert(std::fabs(s.g.lag_x.tiles) < 1);
                     check_cover(s.g, 32);
                 }
                 const int32_t end = s.x;
@@ -120,7 +121,7 @@ void test_held_key_moves_the_map() {
                 assert(near(std::fabs(s.map_x() - from),
                             std::min(std::fabs(v), std::fabs(float(end) - from))));
                 s.frame(0, 0, 1000);
-                assert(s.x == end && s.g.x.lag == 0 && s.y == 100);
+                assert(s.x == end && s.g.lag_x.tiles == 0 && s.y == 100);
             }
 }
 
@@ -131,7 +132,7 @@ void test_turning_back() {
         s.frame(0.025f, 0, 20);
     s.frame(0.025f, 0, 8); // 2.7 tiles
     s.frame(-0.025f, 0, 8);
-    assert(near(s.map_x(), 102.5f) && s.x == 102 && near(s.g.x.lag, -0.5f));
+    assert(near(s.map_x(), 102.5f) && s.x == 102 && near(s.g.lag_x.tiles, -0.5f));
     check_cover(s.g, 128);
 }
 
@@ -140,16 +141,16 @@ void test_map_edge() {
     view s;
     for (int i = 0; i < 400; ++i)
         s.frame(0.025f, -0.025f, 20);
-    assert(s.x == 179 && s.y == -8 && s.g.x.lag == 0 && s.g.y.lag == 0);
+    assert(s.x == 179 && s.y == -8 && s.g.lag_x.tiles == 0 && s.g.lag_y.tiles == 0);
     s.x = 185;
     s.frame(0.025f, 0, 20);
-    assert(s.x == 185 && s.g.x.lag == 0);
+    assert(s.x == 185 && s.g.lag_x.tiles == 0);
     s.frame(-0.025f, 0, 20);
     assert(s.x == 184 && near(s.map_x(), 184.5f));
     s = {};
     s.x = -20;
     s.frame(-0.025f, 0, 20);
-    assert(s.x == -20 && s.g.x.lag == 0);
+    assert(s.x == -20 && s.g.lag_x.tiles == 0);
 }
 
 // Any keys at any time, straight or diagonal, leave no gap.
@@ -182,23 +183,23 @@ void test_moves_no_key_made() {
     assert(s.g.add_past_view(10, 0, dim_x, dim_y));
     s.g.glide_to_camera(10, 0, 5000);
     assert(s.g.lags_over_a_tile()); // a key pressed now lets go of this glide
-    assert(s.g.x.lag == 10 && s.g.shift_px(192) == std::make_pair(480, 0));
+    assert(s.g.lag_x.tiles == 10 && s.g.shift_px(192) == std::make_pair(480, 0));
     check_cover(s.g, 128);
-    s.g.x.catch_up(100);
-    assert(near(s.g.x.lag, 7.5f));
+    s.g.lag_x.catch_up(100);
+    assert(near(s.g.lag_x.tiles, 7.5f));
     assert(s.g.add_past_view(10, 0, dim_x, dim_y));
     s.g.glide_to_camera(10, 0, 5100);
-    assert(near(s.g.x.lag, 17.5f) && near(s.g.x.catch_up_speed, 0.175f));
+    assert(near(s.g.lag_x.tiles, 17.5f) && near(s.g.lag_x.catch_up_speed, 0.175f));
     check_cover(s.g, 128);
     assert(s.g.add_past_view(10, 0, dim_x, dim_y));
     s.g.glide_to_camera(10, 0, 5101);
-    assert(near(s.g.x.lag, 27.5f) && s.g.add_past_view(10, 0, dim_x, dim_y));
+    assert(near(s.g.lag_x.tiles, 27.5f) && s.g.add_past_view(10, 0, dim_x, dim_y));
     s.g.glide_to_camera(10, 0, 5102); // no further back than the copies reach
-    assert(s.g.x.lag == 30);
+    assert(s.g.lag_x.tiles == 30);
     check_cover(s.g, 128);
     assert(s.g.add_past_view(0, -5, dim_x, dim_y));
     s.g.glide_to_camera(0, -5, 5200); // the other axis lands at once
-    assert(s.g.x.lag == 0 && s.g.y.lag == -5);
+    assert(s.g.lag_x.tiles == 0 && s.g.lag_y.tiles == -5);
     check_cover(s.g, 128);
     assert(s.g.add_past_view(3, 3, dim_x, dim_y));
     s.g.glide_to_camera(3, 3, 5300);
@@ -207,8 +208,8 @@ void test_moves_no_key_made() {
     s.g.glide_to_camera(-1, 1, 5500);
     assert(s.g.shift_px(128) == std::make_pair(-32, 32));
     check_cover(s.g, 128);
-    s.g.x.catch_up(100);
-    s.g.y.catch_up(100);
+    s.g.lag_x.catch_up(100);
+    s.g.lag_y.catch_up(100);
     assert(s.g.shift_px(128) == std::make_pair(-16, 16));
     check_cover(s.g, 128);
     s.g.jump_to_camera();
@@ -216,7 +217,7 @@ void test_moves_no_key_made() {
     s.g.glide_to_camera(1, 1, 6000);
     assert(s.g.add_past_view(10, 0, dim_x, dim_y));
     s.g.glide_to_camera(10, 0, 6001); // the past view from before the diagonal step does not count
-    assert(s.g.x.lag == 10 && s.g.y.lag == 0);
+    assert(s.g.lag_x.tiles == 10 && s.g.lag_y.tiles == 0);
     assert(!s.g.add_past_view(dim_x, 0, dim_x, dim_y) && s.g.past_view_count == 0);
 }
 
@@ -227,7 +228,7 @@ void test_random_moves_no_key_made() {
         seed = seed * 1103515245u + 12345u;
         return int32_t((seed >> 8) % n);
     };
-    map_glide g;
+    drawn_map g;
     copies c;
     for (uint32_t i = 0; i < 20000; ++i) {
         const int32_t dx = rnd(2) ? rnd(2 * dim_x - 1) - dim_x + 1 : 0;
@@ -238,8 +239,8 @@ void test_random_moves_no_key_made() {
         add_copies(c, dx, dy);
         g.glide_to_camera(dx, dy, i * 100);
         check_cover(g, 16 + 4 * rnd(5), &c);
-        g.x.catch_up(uint32_t(rnd(100)));
-        g.y.catch_up(uint32_t(rnd(100)));
+        g.lag_x.catch_up(uint32_t(rnd(100)));
+        g.lag_y.catch_up(uint32_t(rnd(100)));
         check_cover(g, 16 + 4 * rnd(5), &c);
     }
 }

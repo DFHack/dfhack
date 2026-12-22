@@ -120,8 +120,8 @@ struct ghost_viewport {
 #define COPY(name)                                                                             \
     name.resize(n);                                                                            \
     vp.name = name.data();                                                                     \
-    smooth_scroll::each_scrolled_out_run(dx, dy, src->dim_x, src->dim_y,                       \
-                                         [&](size_t first, size_t count) {                     \
+    smooth_scroll::for_tiles_leaving_view(dx, dy, src->dim_x, src->dim_y,                      \
+                                          [&](size_t first, size_t count) {                    \
         std::copy_n(src->name##_old + first, count, vp.name + first);                          \
     });
         TILE_ARRAYS(COPY)
@@ -218,18 +218,18 @@ void before_fill() {
     {
         std::lock_guard<std::mutex> keys(key_mtx);
         held.next_frame();
-        push_x = held.push(smooth_scroll::left, smooth_scroll::right);
-        push_y = held.push(smooth_scroll::up, smooth_scroll::down);
+        push_x = held.speed_factor(smooth_scroll::left, smooth_scroll::right);
+        push_y = held.speed_factor(smooth_scroll::up, smooth_scroll::down);
     }
     const df::graphic_viewportst *main = gps->main_viewport;
     scrolled = main && (push_x || push_y);
     if (!push_x)
-        glide.x.settle(ms);
+        glide.x.catch_up(ms);
     if (!push_y)
-        glide.y.settle(ms);
+        glide.y.catch_up(ms);
     const int32_t x = *window_x, y = *window_y;
     if (scrolled &&
-        (!fill.on_level(*window_z) || x != fill.x || y != fill.y || glide.over_a_tile()))
+        (!fill.on_level(*window_z) || x != fill.x || y != fill.y || glide.lags_over_a_tile()))
         glide.jump_to_camera(); // something else moved the camera: go on from there
     // DF's own limits for the camera: half a view past the edge of the map.
     if (scrolled && push_x)
@@ -381,10 +381,10 @@ int32_t key_step(const camera_key &k) {
 // key_mtx held.
 bool take_over_key(const camera_key &k, int32_t moved) {
     if (!moved) { // DF ignored the key (a menu took it): the map stops too
-        held.stop(k.dir);
+        held.stop_scroll(k.dir);
         return false;
     }
-    return held.press(k.dir, k.fast) && std::abs(moved) <= key_step(k);
+    return held.start_scroll(k.dir, k.fast) && std::abs(moved) <= key_step(k);
 }
 
 struct dwarfmode_hook : df::viewscreen_dwarfmodest {

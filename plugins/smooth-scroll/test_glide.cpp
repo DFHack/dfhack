@@ -20,10 +20,10 @@ constexpr int32_t dim_x = 25, dim_y = 17;
 
 // Copies as the plugin makes them; 1 marks a tile a ghost holds.
 using copies = std::array<std::vector<uint8_t>, max_ghosts>;
-void copy_scrolled_out(copies &c, int32_t dx, int32_t dy) {
+void copy_leaving_tiles(copies &c, int32_t dx, int32_t dy) {
     std::rotate(c.rbegin(), c.rbegin() + 1, c.rend());
     c[0].assign(size_t(dim_x * dim_y), 0);
-    each_scrolled_out_run(dx, dy, dim_x, dim_y, [&](size_t first, size_t count) {
+    for_tiles_leaving_view(dx, dy, dim_x, dim_y, [&](size_t first, size_t count) {
         assert(count > 0 && first + count <= c[0].size());
         std::fill_n(c[0].begin() + int(first), count, uint8_t(1));
     });
@@ -85,8 +85,8 @@ struct view {
     float map_y() const { return float(y) - g.y.lag; }
     void frame(float vx, float vy, uint32_t ms) {
         const int32_t px = x, py = y;
-        if (vx != 0) x = g.x.scroll(x, vx, ms, -12, 179); else g.x.settle(ms);
-        if (vy != 0) y = g.y.scroll(y, vy, ms, -8, 183); else g.y.settle(ms);
+        if (vx != 0) x = g.x.scroll(x, vx, ms, -12, 179); else g.x.catch_up(ms);
+        if (vy != 0) y = g.y.scroll(y, vy, ms, -8, 183); else g.y.catch_up(ms);
         if (x != px || y != py)
             assert(g.add_ghost(x - px, y - py, dim_x, dim_y));
     }
@@ -168,9 +168,9 @@ void test_random_scrolling() {
         }
         const int32_t px = s.x, py = s.y;
         s.frame(0.025f * float(vx), 0.025f * float(vy), 5 + rnd(35));
-        assert(!s.g.over_a_tile());
+        assert(!s.g.lags_over_a_tile());
         if (s.x != px || s.y != py)
-            copy_scrolled_out(c, s.x - px, s.y - py);
+            copy_leaving_tiles(c, s.x - px, s.y - py);
         check_cover(s.g, 16 + 4 * int32_t(rnd(5)), &c);
     }
 }
@@ -180,10 +180,10 @@ void test_moves_no_key_made() {
     view s;
     assert(s.g.add_ghost(10, 0, dim_x, dim_y));
     s.g.glide_to_camera(10, 0, 5000);
-    assert(s.g.over_a_tile()); // a key pressed now lets go of this glide
+    assert(s.g.lags_over_a_tile()); // a key pressed now lets go of this glide
     assert(s.g.x.lag == 10 && s.g.shift_px(192) == std::make_pair(480, 0));
     check_cover(s.g, 128);
-    s.g.x.settle(100);
+    s.g.x.catch_up(100);
     assert(near(s.g.x.lag, 7.5f));
     assert(s.g.add_ghost(10, 0, dim_x, dim_y));
     s.g.glide_to_camera(10, 0, 5100);
@@ -206,8 +206,8 @@ void test_moves_no_key_made() {
     s.g.glide_to_camera(-1, 1, 5500);
     assert(s.g.shift_px(128) == std::make_pair(-32, 32));
     check_cover(s.g, 128);
-    s.g.x.settle(100);
-    s.g.y.settle(100);
+    s.g.x.catch_up(100);
+    s.g.y.catch_up(100);
     assert(s.g.shift_px(128) == std::make_pair(-16, 16));
     check_cover(s.g, 128);
     s.g.jump_to_camera();
@@ -234,11 +234,11 @@ void test_random_moves_no_key_made() {
         if (!dx && !dy)
             continue;
         assert(g.add_ghost(dx, dy, dim_x, dim_y));
-        copy_scrolled_out(c, dx, dy);
+        copy_leaving_tiles(c, dx, dy);
         g.glide_to_camera(dx, dy, i * 100);
         check_cover(g, 16 + 4 * rnd(5), &c);
-        g.x.settle(uint32_t(rnd(100)));
-        g.y.settle(uint32_t(rnd(100)));
+        g.x.catch_up(uint32_t(rnd(100)));
+        g.y.catch_up(uint32_t(rnd(100)));
         check_cover(g, 16 + 4 * rnd(5), &c);
     }
 }
@@ -262,28 +262,30 @@ void test_keys() {
         h.next_frame();
     };
     h.next_frame();
-    assert(!h.press(up, false) && h.push(up, down) == 0); // a script's key
+    assert(!h.start_scroll(up, false) && h.speed_factor(up, down) == 0); // a script's key
     set(v, true); // some other key is held all along
     set(w, true);
-    assert(h.press(up, false) && h.press(up, false) && h.push(up, down) == -1);
+    assert(h.start_scroll(up, false) && h.start_scroll(up, false));
+    assert(h.speed_factor(up, down) == -1);
     set(d, true);
     set(v, true); // SDL repeats the other key: it did not go down again
-    assert(h.press(right, false) && h.push(left, right) == 1 && h.push(up, down) == -1);
+    assert(h.start_scroll(right, false) && h.speed_factor(left, right) == 1);
+    assert(h.speed_factor(up, down) == -1);
     h.next_frame();
     set(w, false);
-    assert(h.push(up, down) == 0 && h.push(left, right) == 1);
+    assert(h.speed_factor(up, down) == 0 && h.speed_factor(left, right) == 1);
     set(shift, true);
-    assert(h.press(right, true) && h.push(left, right) == 2);
+    assert(h.start_scroll(right, true) && h.speed_factor(left, right) == 2);
     set(v, false);
-    for (int i = 0; i < held_keys::tap_frames; ++i)
+    for (int i = 0; i < held_keys::tap_counts_for_frames; ++i)
         h.next_frame();
-    assert(h.push(left, right) == 2);
-    assert(!h.press(up, false)); // the one key down already scrolls right
+    assert(h.speed_factor(left, right) == 2);
+    assert(!h.start_scroll(up, false)); // the one key down already scrolls right
     set(d, false);
-    assert(h.push(left, right) == 0);
-    for (int i = 0; i < held_keys::tap_frames; ++i)
+    assert(h.speed_factor(left, right) == 0);
+    for (int i = 0; i < held_keys::tap_counts_for_frames; ++i)
         h.next_frame();
-    assert(!h.press(left, true)); // only Shift is down
+    assert(!h.start_scroll(left, true)); // only Shift is down
 
     // A tap moves the map for one frame, also if it is over before DF handles it or
     // before the next frame.
@@ -291,16 +293,16 @@ void test_keys() {
         h = {};
         h.key_event(d, true);
         if (!late)
-            assert(h.press(right, false));
+            assert(h.start_scroll(right, false));
         h.key_event(d, false);
         if (late) {
             h.next_frame();
-            assert(h.press(right, false));
+            assert(h.start_scroll(right, false));
         }
         h.next_frame();
-        assert(h.push(left, right) == 1);
+        assert(h.speed_factor(left, right) == 1);
         h.next_frame();
-        assert(h.push(left, right) == 0);
+        assert(h.speed_factor(left, right) == 0);
     }
     h.key_event(4000, true); // no such key
 
@@ -308,16 +310,16 @@ void test_keys() {
     h = {};
     h.key_event(82, true);
     h.key_event(0, true);
-    assert(h.press(up, false) && h.scroll_keys[up].code == 82 && h.known_codes[up] == 82);
+    assert(h.start_scroll(up, false) && h.scroll_keys[up].code == 82 && h.learned_codes[up] == 82);
 
     // A script's key while two others are down tells nothing about the key for up.
     h = {};
     h.key_event(d, true);
     h.key_event(v, true);
-    h.press(up, false);
+    h.start_scroll(up, false);
     h.scroll_keys = {};
     h.key_event(w, true);
-    assert(h.press(up, false) && h.scroll_keys[up].code == w);
+    assert(h.start_scroll(up, false) && h.scroll_keys[up].code == w);
 
     // Two keys down before DF handles either: each direction still gets its own key.
     for (const bool up_first : {false, true})
@@ -327,20 +329,20 @@ void test_keys() {
             if (rebound)
                 for (const auto &[code, dir] : {std::pair{key_up, up}, {key_right, right}}) {
                     set(code, true); // pressed alone once, which tells the key
-                    assert(h.press(dir, false));
+                    assert(h.start_scroll(dir, false));
                     h.next_frame();
                     set(code, false);
-                    for (int i = 0; i < held_keys::tap_frames; ++i)
+                    for (int i = 0; i < held_keys::tap_counts_for_frames; ++i)
                         h.next_frame();
                 }
             h.key_event(up_first ? key_up : key_right, true);
             h.key_event(up_first ? key_right : key_up, true);
-            assert(h.press(up_first ? up : right, false));
-            assert(h.press(up_first ? right : up, false));
+            assert(h.start_scroll(up_first ? up : right, false));
+            assert(h.start_scroll(up_first ? right : up, false));
             h.next_frame();
-            assert(h.push(left, right) == 1 && h.push(up, down) == -1);
+            assert(h.speed_factor(left, right) == 1 && h.speed_factor(up, down) == -1);
             set(key_up, false);
-            assert(h.push(left, right) == 1 && h.push(up, down) == 0);
+            assert(h.speed_factor(left, right) == 1 && h.speed_factor(up, down) == 0);
         }
 }
 

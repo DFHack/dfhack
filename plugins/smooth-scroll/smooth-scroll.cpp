@@ -10,8 +10,9 @@
 // it fills; when a fill follows a camera move, this plugin copies the _old arrays (a past view),
 // and the strip is drawn from the past views by DF's own tile draw.
 //
-// What runs, in order (the first two only on input):
+// What runs, in order (on_sdl_event and the feed hook only on input):
 //   on_sdl_event          notes which keys go down and up
+//   logic hook            shifts the mouse, so that DF names the tile drawn under it
 //   feed hook             undoes DF's camera move for a held key and notes its direction
 //   render hook
 //     before_fill         moves the map on, and the camera with it if a key is held
@@ -19,8 +20,8 @@
 //     after_fill          if the camera moved, keeps the arrays shown before as a past view
 //   update_full_viewport  DF draws the arrays shifted, then the strip from the past views
 //   update_all hook       puts the origin back, and DF draws the interface
-// The feed and render hooks run on the simulation thread, the rest on DF's main thread, which
-// DFHack calls the render thread.
+// The logic, feed and render hooks run on the simulation thread, the rest on DF's main thread,
+// which DFHack calls the render thread.
 //
 // The renderer's origin is all this plugin shares with others that draw on the map: it stays
 // shifted from the main viewport's draw until DF draws the interface, so whatever is placed
@@ -418,11 +419,16 @@ struct dwarfmode_hook : df::viewscreen_dwarfmodest {
             game->minimap.mustmake = mustmake;
         }
     }
+    DEFINE_VMETHOD_INTERPOSE(void, logic, ()) { // DF finds the tile for the hover text here
+        mouse_on_map mouse;
+        INTERPOSE_NEXT(logic)();
+    }
     DEFINE_VMETHOD_INTERPOSE(void, render, (uint32_t curtick)) {
         render_map_screen([&] { INTERPOSE_NEXT(render)(curtick); });
     }
 };
 IMPLEMENT_VMETHOD_INTERPOSE(dwarfmode_hook, render);
+IMPLEMENT_VMETHOD_INTERPOSE(dwarfmode_hook, logic);
 IMPLEMENT_VMETHOD_INTERPOSE(dwarfmode_hook, feed);
 
 struct dungeonmode_hook : df::viewscreen_dungeonmodest {
@@ -431,12 +437,17 @@ struct dungeonmode_hook : df::viewscreen_dungeonmodest {
         mouse_on_map mouse;
         INTERPOSE_NEXT(feed)(input);
     }
+    DEFINE_VMETHOD_INTERPOSE(void, logic, ()) { // DF finds the tile for the hover text here
+        mouse_on_map mouse;
+        INTERPOSE_NEXT(logic)();
+    }
     DEFINE_VMETHOD_INTERPOSE(void, render, (uint32_t curtick)) {
         render_map_screen([&] { INTERPOSE_NEXT(render)(curtick); });
     }
 };
 IMPLEMENT_VMETHOD_INTERPOSE(dungeonmode_hook, feed);
 IMPLEMENT_VMETHOD_INTERPOSE(dungeonmode_hook, render);
+IMPLEMENT_VMETHOD_INTERPOSE(dungeonmode_hook, logic);
 
 struct renderer_hook : df::renderer_2d_base {
     typedef df::renderer_2d_base interpose_base;
@@ -506,9 +517,11 @@ bool hooks_applied = false;
 
 void remove_hooks() {
     INTERPOSE_HOOK(dwarfmode_hook, render).remove();
+    INTERPOSE_HOOK(dwarfmode_hook, logic).remove();
     INTERPOSE_HOOK(dwarfmode_hook, feed).remove();
     INTERPOSE_HOOK(dungeonmode_hook, feed).remove();
     INTERPOSE_HOOK(dungeonmode_hook, render).remove();
+    INTERPOSE_HOOK(dungeonmode_hook, logic).remove();
     INTERPOSE_HOOK(renderer_hook, update_full_viewport).remove();
     INTERPOSE_HOOK(renderer_hook, update_all).remove();
     hooks_applied = false;
@@ -549,9 +562,11 @@ DFhackCExport command_result plugin_enable(color_ostream &out, bool enable) {
         // The hooks stay in place while disabled and only pass through, so turning the
         // plugin off never patches a vtable the render thread may be running.
         if (!INTERPOSE_HOOK(dwarfmode_hook, render).apply() ||
+            !INTERPOSE_HOOK(dwarfmode_hook, logic).apply() ||
             !INTERPOSE_HOOK(dwarfmode_hook, feed).apply() ||
             !INTERPOSE_HOOK(dungeonmode_hook, feed).apply() ||
             !INTERPOSE_HOOK(dungeonmode_hook, render).apply() ||
+            !INTERPOSE_HOOK(dungeonmode_hook, logic).apply() ||
             !INTERPOSE_HOOK(renderer_hook, update_full_viewport).apply() ||
             !INTERPOSE_HOOK(renderer_hook, update_all).apply()) {
             out.printerr("smooth-scroll: could not hook the map screens and the 2D renderer\n");

@@ -16,12 +16,12 @@
 // is drawn from the past view.
 //
 // In this file:
-//   tile_px                 where a column or row of tiles is on screen
-//   for_tiles_leaving_view  finds the tiles that go off the edge when the camera moves
-//   held_keys               in which directions the player is scrolling now
-//   axis                    the lag along x or y, and how it shrinks
-//   map_glide               both axes, and the past views that fill the edge of the screen
-//   minimap_redraw          how often DF redraws the minimap
+//   tile_px                  where a column or row of tiles is on screen
+//   copy_tiles_leaving_view  copies the tiles that only the view before a camera move has
+//   held_keys                in which directions the player is scrolling now
+//   axis                     the lag along x or y, and how it shrinks
+//   map_glide                both axes, and the past views that fill the edge of the screen
+//   minimap_redraw           how often DF redraws the minimap
 
 #include <algorithm>
 #include <array>
@@ -71,12 +71,13 @@ inline int32_t tile_px(int32_t zoom, int32_t n) {
     return int32_t(px_times_128 >= 0 ? px_times_128 / 128 : -((-px_times_128 + 127) / 128));
 }
 
-// Finds the tiles that go off the edge of the view when the camera moves by (dx, dy). DF is about
-// to forget them, but the lagging map still shows them, so the caller copies them into a past view.
-// Calls copy(first, count) for each run of such tiles that lie next to each other in memory: DF
-// stores its tiles column by column, with tile (x, y) at x * dim_y + y.
+// Copies the tiles that are in the view before the camera moves by (dx, dy) but not after. DF is
+// about to forget them, but the lagging map still shows them, so they go into a past view.
+// The caller's copy(first, count) does the copying. It is called for each run of such tiles that
+// lie next to each other in memory: DF stores its tiles column by column, with tile (x, y) at
+// x * dim_y + y.
 template <class Copy>
-void for_tiles_leaving_view(int32_t dx, int32_t dy, int32_t dim_x, int32_t dim_y, Copy copy) {
+void copy_tiles_leaving_view(int32_t dx, int32_t dy, int32_t dim_x, int32_t dim_y, Copy copy) {
     const int32_t leaving_rows = std::abs(dy);
     const int32_t first_leaving_row = dy < 0 ? dim_y - leaving_rows : 0;
     for (int32_t x = 0; x < dim_x; ++x) {
@@ -122,8 +123,10 @@ struct held_keys {
     std::array<size_t, 4> learned_codes{scancode_w, scancode_s, scancode_a, scancode_d};
     uint32_t press_count = 0; // gives each press its number
 
-    // SDL reports a key that went down or up. A key held down is reported again and again; only
-    // the first time is a press.
+    // Call when a key on the keyboard goes down or up. DF never says that a key was let go, so this
+    // is how we know when to stop scrolling. The press numbers tell which key was pressed last:
+    // that is most likely the one DF scrolls for. SDL reports a key that is held down again and
+    // again; only the first report is a press.
     void key_event(size_t code, bool is_down) {
         if (code == 0 || code >= keyboard.size()) // 0: a key SDL cannot name
             return;

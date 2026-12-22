@@ -20,10 +20,10 @@ constexpr int32_t dim_x = 25, dim_y = 17;
 
 // Copies as the plugin makes them; 1 marks a tile a past view holds.
 using copies = std::array<std::vector<uint8_t>, max_past_views>;
-void copy_leaving_tiles(copies &c, int32_t dx, int32_t dy) {
+void add_copies(copies &c, int32_t dx, int32_t dy) {
     std::rotate(c.rbegin(), c.rbegin() + 1, c.rend());
     c[0].assign(size_t(dim_x * dim_y), 0);
-    for_tiles_leaving_view(dx, dy, dim_x, dim_y, [&](size_t first, size_t count) {
+    copy_tiles_leaving_view(dx, dy, dim_x, dim_y, [&](size_t first, size_t count) {
         assert(count > 0 && first + count <= c[0].size());
         std::fill_n(c[0].begin() + int(first), count, uint8_t(1));
     });
@@ -171,7 +171,7 @@ void test_random_scrolling() {
         s.frame(0.025f * float(vx), 0.025f * float(vy), 5 + rnd(35));
         assert(!s.g.lags_over_a_tile());
         if (s.x != px || s.y != py)
-            copy_leaving_tiles(c, s.x - px, s.y - py);
+            add_copies(c, s.x - px, s.y - py);
         check_cover(s.g, 16 + 4 * int32_t(rnd(5)), &c);
     }
 }
@@ -235,7 +235,7 @@ void test_random_moves_no_key_made() {
         if (!dx && !dy)
             continue;
         assert(g.add_past_view(dx, dy, dim_x, dim_y));
-        copy_leaving_tiles(c, dx, dy);
+        add_copies(c, dx, dy);
         g.glide_to_camera(dx, dy, i * 100);
         check_cover(g, 16 + 4 * rnd(5), &c);
         g.x.catch_up(uint32_t(rnd(100)));

@@ -120,8 +120,8 @@ struct past_viewport {
 #define COPY(name)                                                                             \
     name.resize(n);                                                                            \
     vp.name = name.data();                                                                     \
-    smooth_scroll::for_tiles_leaving_view(dx, dy, src->dim_x, src->dim_y,                      \
-                                          [&](size_t first, size_t count) {                    \
+    smooth_scroll::copy_tiles_leaving_view(dx, dy, src->dim_x, src->dim_y,                     \
+                                           [&](size_t first, size_t count) {                   \
         std::copy_n(src->name##_old + first, count, vp.name + first);                          \
     });
         TILE_ARRAYS(COPY)

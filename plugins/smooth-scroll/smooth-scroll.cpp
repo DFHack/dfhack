@@ -66,7 +66,7 @@
 #include "glide.h"
 
 using namespace DFHack;
-using smooth_scroll::tile_px;
+using smooth_scroll::tile_start_px;
 
 DFHACK_PLUGIN("smooth-scroll");
 DFHACK_PLUGIN_IS_ENABLED(is_enabled);
@@ -317,9 +317,9 @@ public:
         const auto [sx, sy] = shift_now(zoom);
         // Kept over the arrays: a negative place means no mouse.
         if (sx)
-            to_x = std::clamp(x - sx, 0, std::max(tile_px(zoom, main->dim_x) - 1, x));
+            to_x = std::clamp(x - sx, 0, std::max(tile_start_px(zoom, main->dim_x) - 1, x));
         if (sy)
-            to_y = std::clamp(y - sy, 0, std::max(tile_px(zoom, main->dim_y) - 1, y));
+            to_y = std::clamp(y - sy, 0, std::max(tile_start_px(zoom, main->dim_y) - 1, y));
         gps->precise_mouse_x = to_x;
         gps->precise_mouse_y = to_y;
     }
@@ -455,9 +455,9 @@ struct renderer_hook : df::renderer_2d_base {
         map.each_uncovered_tile(zoom, {fill.x, fill.y}, vp->dim_x, vp->dim_y, sx, sy,
                                 [&](bool in_border, int32_t tx, int32_t ty, int32_t px,
                                     int32_t py) {
-            // update_viewport_tile draws tile n at origin + tile_px(n).
-            origin_x = base_x + px - tile_px(zoom, tx);
-            origin_y = base_y + py - tile_px(zoom, ty);
+            // update_viewport_tile draws tile n at origin + tile_start_px(n).
+            origin_x = base_x + px - tile_start_px(zoom, tx);
+            origin_y = base_y + py - tile_start_px(zoom, ty);
             update_viewport_tile(in_border ? &border_viewports[size_t(slot)].vp : vp, tx, ty);
         });
         origin_x = base_x + sx;

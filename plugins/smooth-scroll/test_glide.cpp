@@ -6,7 +6,6 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
-#include <deque>
 #include <utility>
 #include <vector>
 
@@ -24,7 +23,7 @@ struct view {
     drawn_map g;
     int32_t x = 100, y = 100;
     std::vector<int32_t> border;                    // the tiles in g.border
-    std::deque<std::pair<int32_t, int32_t>> before; // where the last cameras were, newest first
+    int32_t last_x = 100, last_y = 100; // where the camera was before its latest move
     int stand_ins = 0;
 
     view() {
@@ -51,16 +50,16 @@ struct view {
             std::copy_n(shown.begin() + int(run.view_first), run.count,
                         border.begin() + int(run.border_first));
         }
-        before.emplace_front(from_x, from_y);
-        if (before.size() > 3)
-            before.pop_back();
+        last_x = from_x;
+        last_y = from_y;
     }
 
     // Checks that the map covers the screen: every pixel drawn once, each uncovered tile with the
-    // right picture, and a stand-in only for a tile that no recent view had.
+    // right picture, and a stand-in only for a tile that the last view did not have.
     void check_cover(int32_t zoom) {
         const auto [sx, sy] = g.shift_px(zoom);
-        const int32_t t = tile_px(zoom, 1), w = tile_px(zoom, dim_x), h = tile_px(zoom, dim_y);
+        const int32_t t = tile_start_px(zoom, 1);
+        const int32_t w = tile_start_px(zoom, dim_x), h = tile_start_px(zoom, dim_y);
         std::vector<uint8_t> drawn(size_t(w * h), 0);
         const auto mark = [&](int32_t px, int32_t py) {
             assert(px > -t && px < w && py > -t && py < h);
@@ -70,7 +69,7 @@ struct view {
         };
         for (int32_t i = 0; i < dim_x; ++i)
             for (int32_t j = 0; j < dim_y; ++j) {
-                const int32_t px = sx + tile_px(zoom, i), py = sy + tile_px(zoom, j);
+                const int32_t px = sx + tile_start_px(zoom, i), py = sy + tile_start_px(zoom, j);
                 if (px > -t && px < w && py > -t && py < h)
                     mark(px, py);
             }
@@ -86,8 +85,8 @@ struct view {
             }
             ++stand_ins;
             assert(tx == std::clamp(i, 0, dim_x - 1) && ty == std::clamp(j, 0, dim_y - 1));
-            for (const auto &[bx, by] : before)
-                assert(x + i < bx || x + i >= bx + dim_x || y + j < by || y + j >= by + dim_y);
+            assert(x + i < last_x || x + i >= last_x + dim_x ||
+                   y + j < last_y || y + j >= last_y + dim_y);
         });
         for (const auto d : drawn)
             assert(d);
@@ -96,10 +95,13 @@ struct view {
 
 bool near(float a, float b) { return std::fabs(a - b) < 2e-3f; }
 
-// Tile spacing as DF draws it: 32 px at zoom 128, 48 px at 192, floored below 0.
+// Tiles start where DF draws them, and the tile before the view ends where the view starts.
 void test_tile_spacing() {
-    assert(tile_px(128, 1) == 32 && tile_px(192, 1) == 48 && tile_px(192, 25) == 1200);
-    assert(tile_px(100, 1) == 25 && tile_px(100, -1) == -25 && tile_px(101, -1) == -26);
+    assert(tile_start_px(128, 1) == 32 && tile_start_px(192, 1) == 48);
+    assert(tile_start_px(192, 2) == 96 && tile_start_px(192, -1) == -48);
+    assert(tile_start_px(101, 1) == 25 && tile_start_px(101, 4) == 101);
+    for (int32_t zoom = 4; zoom < 1000; ++zoom)
+        assert(tile_start_px(zoom, -1) + tile_start_px(zoom, 1) == 0);
 }
 
 // Held: the map moves at the set speed from the first frame, the camera under a tile ahead.
@@ -123,6 +125,7 @@ void test_held_key_moves_the_map() {
                             std::min(std::fabs(v), std::fabs(float(end) - from))));
                 s.frame(0, 0, 1000);
                 assert(s.x == end && s.g.lag_x.tiles == 0 && s.y == 100);
+                assert(s.stand_ins == 0); // only a diagonal scroll needs them
             }
 }
 

@@ -16,7 +16,7 @@
 // is drawn from the border.
 //
 // In this file:
-//   tile_px         where a column or row of tiles is on screen
+//   tile_start_px   where a tile starts on screen
 //   border_tiles    which tiles are in the border, and what to copy there when the camera moves
 //   held_keys       in which directions the player is scrolling now
 //   map_lag         how far the map is behind the camera along x or y, and catching up
@@ -43,23 +43,18 @@ constexpr float default_speed = 12;
 // long: the map stands still with the game, then goes on from where it was.
 constexpr uint32_t max_frame_ms = 100;
 
-// How many columns and rows the border has on each side of the view. The map lags less than a tile,
-// so only the ones right next to the view are ever drawn, and a straight scroll needs no more.
-//
-// The second is for the corners of a diagonal scroll. Say column 98 is the left edge of the view.
-// The player scrolls right until the view starts at column 100, so 98 is now two columns outside
-// it. Then the player scrolls up and to the left. When the view is back at column 98 it has also
-// moved up a row, and its old bottom row shows below it for a moment. The left end of that row is
-// in column 98, which was not in view since: only the border still has that tile.
-constexpr int32_t border_width = 2;
+// How many columns and rows the border has on each side of the view. One is enough, as the map is
+// always less than a tile behind the camera.
+constexpr int32_t border_width = 1;
 
-// Where column n or row n of the view is drawn on screen. This works on one axis at a time: for a
-// column the result is its left edge, for a row its top edge, in pixels from column or row 0.
-// It must round as DF's update_viewport_tile does, or gaps show between tiles. Columns left of the
-// view and rows above it have a negative n; those round down too, to be spaced like the others.
-inline int32_t tile_px(int32_t zoom, int32_t n) {
-    const int64_t px_times_128 = int64_t(zoom) * 32 * n;
-    return int32_t(px_times_128 >= 0 ? px_times_128 / 128 : -((-px_times_128 + 127) / 128));
+// Where tile n of a row starts on screen, in pixels from the start of tile 0; for a column of tiles
+// it works the same, from top to bottom. Tiles are 32 pixels at zoom 128 and grow with the zoom: at
+// zoom 192 they are 48 pixels, so tile 2 starts at 96, and tile -1, just left of the view, at -48.
+//
+// This is the sum DF does in update_viewport_tile. Ours must round the same way: at zoom 101 a tile
+// is 25.25 pixels, and a tile we draw next to DF's would else overlap it or leave a gap.
+inline int32_t tile_start_px(int32_t zoom, int32_t n) {
+    return zoom * 32 * n / 128;
 }
 
 // Which tiles are in the border. Only their places are kept here; the caller has an array of
@@ -312,10 +307,11 @@ struct drawn_map {
     template <class Draw>
     void each_uncovered_tile(int32_t zoom, border_tiles::tile camera, int32_t dim_x, int32_t dim_y,
                              int32_t shift_x, int32_t shift_y, Draw draw) const {
-        const int32_t tile_size = std::max(tile_px(zoom, 1), 1);
-        const int32_t width = tile_px(zoom, dim_x), height = tile_px(zoom, dim_y);
+        const int32_t tile_size = std::max(tile_start_px(zoom, 1), 1);
+        const int32_t width = tile_start_px(zoom, dim_x), height = tile_start_px(zoom, dim_y);
         const auto draw_if_visible = [&](int32_t tx, int32_t ty) {
-            const int32_t px = shift_x + tile_px(zoom, tx), py = shift_y + tile_px(zoom, ty);
+            const int32_t px = shift_x + tile_start_px(zoom, tx);
+            const int32_t py = shift_y + tile_start_px(zoom, ty);
             if (px + tile_size <= 0 || px >= width || py + tile_size <= 0 || py >= height)
                 return;
             if (const auto cell = border.find({camera.x + tx, camera.y + ty}))

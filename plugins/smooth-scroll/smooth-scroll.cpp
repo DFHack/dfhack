@@ -120,7 +120,8 @@ struct ghost_viewport {
 #define COPY(name)                                                                             \
     name.resize(n);                                                                            \
     vp.name = name.data();                                                                     \
-    smooth_scroll::lost_tiles(dx, dy, src->dim_x, src->dim_y, [&](size_t first, size_t count) { \
+    smooth_scroll::each_scrolled_out_run(dx, dy, src->dim_x, src->dim_y,                       \
+                                         [&](size_t first, size_t count) {                     \
         std::copy_n(src->name##_old + first, count, vp.name + first);                          \
     });
         TILE_ARRAYS(COPY)

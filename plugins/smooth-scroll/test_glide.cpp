@@ -20,10 +20,10 @@ constexpr int32_t dim_x = 25, dim_y = 17;
 
 // Copies as the plugin makes them; 1 marks a tile a ghost holds.
 using copies = std::array<std::vector<uint8_t>, max_ghosts>;
-void copy_lost(copies &c, int32_t dx, int32_t dy) {
+void copy_scrolled_out(copies &c, int32_t dx, int32_t dy) {
     std::rotate(c.rbegin(), c.rbegin() + 1, c.rend());
     c[0].assign(size_t(dim_x * dim_y), 0);
-    lost_tiles(dx, dy, dim_x, dim_y, [&](size_t first, size_t count) {
+    each_scrolled_out_run(dx, dy, dim_x, dim_y, [&](size_t first, size_t count) {
         assert(count > 0 && first + count <= c[0].size());
         std::fill_n(c[0].begin() + int(first), count, uint8_t(1));
     });
@@ -170,7 +170,7 @@ void test_random_scrolling() {
         s.frame(0.025f * float(vx), 0.025f * float(vy), 5 + rnd(35));
         assert(!s.g.over_a_tile());
         if (s.x != px || s.y != py)
-            copy_lost(c, s.x - px, s.y - py);
+            copy_scrolled_out(c, s.x - px, s.y - py);
         check_cover(s.g, 16 + 4 * int32_t(rnd(5)), &c);
     }
 }
@@ -234,7 +234,7 @@ void test_random_moves_no_key_made() {
         if (!dx && !dy)
             continue;
         assert(g.add_ghost(dx, dy, dim_x, dim_y));
-        copy_lost(c, dx, dy);
+        copy_scrolled_out(c, dx, dy);
         g.glide_to_camera(dx, dy, i * 100);
         check_cover(g, 16 + 4 * rnd(5), &c);
         g.x.settle(uint32_t(rnd(100)));

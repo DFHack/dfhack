@@ -1,11 +1,12 @@
 #pragma once
 
 // The scrolling logic of smooth-scroll, apart from DF so it can be tested. In order:
-//   tile_px, lost_tiles  the layout of DF's viewport arrays, on screen and in memory
-//   held_keys            which directions the player is holding, from key events
-//   axis                 how the map moves along x or y
-//   map_glide            both axes, and where to find the tiles DF's arrays no longer hold
-//   minimap_redraw       how often DF redraws the minimap
+//   tile_px                where a tile is on screen
+//   each_scrolled_out_run  the tiles a camera move takes out of DF's arrays
+//   held_keys              which directions the player is holding, from key events
+//   axis                   how the map moves along x or y
+//   map_glide              both axes, and where to find the tiles DF's arrays no longer hold
+//   minimap_redraw         how often DF redraws the minimap
 //
 // The camera (DF's window_x and window_y) is always on a whole tile. The map on screen may lag
 // behind it, by a part of a tile while a key is held and by more after another camera move.
@@ -24,10 +25,15 @@ namespace smooth_scroll {
 // says otherwise.
 constexpr float default_speed = 12;
 
-// A camera move no held key made (a script, a followed unit) glides for at most this long.
+// When something other than a held key moves the camera (a script, or DF following a unit), the map
+// glides to the new place. Each glide takes as long as the time since the last such move, so that
+// the map arrives just as the next one comes and a followed unit scrolls by evenly. After a pause
+// that time could be minutes: a glide never takes longer than this.
 constexpr uint32_t max_glide_ms = 400;
 
-// After a longer gap between two frames the map goes on from where it was.
+// Each frame moves the map by its speed times the time since the frame before. After a hitch (DF
+// saving, a slow frame) that would be a jump of many tiles, so a frame counts for at most this
+// long: the map stands still with the game, then goes on from where it was.
 constexpr uint32_t max_frame_ms = 100;
 
 // A ghost is a copy of the arrays DF filled before one of the camera's latest moves. A diagonal
@@ -45,14 +51,14 @@ inline int32_t tile_px(int32_t zoom, int32_t n) {
 // Calls copy(first, count) for each run of tiles that left DF's arrays when the camera moved by
 // (dx, dy): all a ghost is ever asked for. DF keeps tile (x, y) at x * dim_y + y.
 template <class Copy>
-void lost_tiles(int32_t dx, int32_t dy, int32_t dim_x, int32_t dim_y, Copy copy) {
-    const int32_t lost_rows = std::abs(dy), first_lost_row = dy < 0 ? dim_y - lost_rows : 0;
+void each_scrolled_out_run(int32_t dx, int32_t dy, int32_t dim_x, int32_t dim_y, Copy copy) {
+    const int32_t rows_out = std::abs(dy), first_row_out = dy < 0 ? dim_y - rows_out : 0;
     for (int32_t x = 0; x < dim_x; ++x) {
-        const bool column_lost = x - dx < 0 || x - dx >= dim_x;
-        if (column_lost)
+        const bool column_out = x - dx < 0 || x - dx >= dim_x;
+        if (column_out)
             copy(size_t(x * dim_y), size_t(dim_y));
-        else if (lost_rows)
-            copy(size_t(x * dim_y + first_lost_row), size_t(lost_rows));
+        else if (rows_out)
+            copy(size_t(x * dim_y + first_row_out), size_t(rows_out));
     }
 }
 

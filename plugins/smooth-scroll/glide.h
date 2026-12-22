@@ -7,22 +7,21 @@
 // behind it, closer every frame, until the two meet. The words used below:
 //   camera     where DF looks: always a whole tile
 //   map        where the map is drawn on screen: anywhere between two tiles
-//   lag        how far the map is still behind the camera, in tiles
+//   lag        how far the map is still behind the camera, in tiles: less than 1 along x and y
 //   view       the tiles the camera sees; DF knows how to draw these tiles and no others
-//   past view  what this plugin keeps of the view from before a camera move
+//   border     the tiles just outside the view, as they looked when they were last in it
 //
-// Why past views: say the camera goes from tile 10 to 11 and the map is drawn at 10.3. The left
+// Why a border: say the camera goes from tile 10 to 11 and the map is drawn at 10.3. The left
 // edge of the screen still shows most of tile 10, but the view now starts at tile 11. So tile 10
-// is drawn from the past view.
+// is drawn from the border.
 //
 // In this file:
-//   tile_px                  where a column or row of tiles is on screen
-//   copy_tiles_leaving_view  copies the tiles that only the view before a camera move has
-//   held_keys                in which directions the player is scrolling now
-//   map_lag                  how far the map is behind the camera along x or y, and catching up
-//   drawn_map                the map as drawn on screen: its lag along x and y, and which past
-//                            views fill the edge that the lag uncovers
-//   minimap_redraw           how often DF redraws the minimap
+//   tile_px         where a column or row of tiles is on screen
+//   border_tiles    which tiles are in the border, and what to copy there when the camera moves
+//   held_keys       in which directions the player is scrolling now
+//   map_lag         how far the map is behind the camera along x or y, and catching up
+//   drawn_map       the map as drawn on screen: its lag along x and y, and its border
+//   minimap_redraw  how often DF redraws the minimap
 
 #include <algorithm>
 #include <array>
@@ -31,6 +30,7 @@
 #include <cstdlib>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace smooth_scroll {
 
@@ -38,30 +38,15 @@ namespace smooth_scroll {
 // says otherwise.
 constexpr float default_speed = 12;
 
-// When something other than a held key moves the camera (a script, or DF following a unit), the map
-// glides to the new place. How long should that take? Say DF follows a unit that takes a step
-// every 200 ms. If each glide took 100 ms, the map would move, wait, move, wait. If it took 200 ms,
-// each glide would end just as the next step comes, and the map would move evenly. We cannot know
-// when the next move comes, so we expect the same wait as last time: a glide takes as long as the
-// time between the last two moves. If the last move was a minute ago, that would be far too slow,
-// so a glide takes at most this long.
-constexpr uint32_t max_glide_ms = 400;
-
 // Each frame moves the map by its speed times the time since the frame before. After a hitch (DF
 // saving, a slow frame) that would be a jump of many tiles, so a frame counts for at most this
 // long: the map stands still with the game, then goes on from where it was.
 constexpr uint32_t max_frame_ms = 100;
 
-// How many past views are kept: one for each of the latest camera moves. A diagonal
-// scroll needs two, and three when it turns back halfway through a tile. For example, with the
-// camera at (10, 5):
-//   1. it moves right to (11, 5): column 10 is still partly on screen
-//   2. it moves down to (11, 6):  row 5 is still partly on screen too
-//   3. the player turns left, and it moves back to (10, 6): row 5 is still partly on screen, and
-//      so is the column on the right that this move took out of view
-// That column is in the past view from before move 3. Row 5 is in the one from before move 2,
-// except its first tile (10, 5), which only the one from before move 1 has.
-constexpr size_t max_past_views = 3;
+// How many columns and rows the border has on each side of the view. The map lags less than a tile,
+// so only one of them shows at a time. The second is for turning back on a slow frame, which can
+// move the camera by two tiles at once.
+constexpr int32_t border_width = 2;
 
 // Where column n or row n of the view is drawn on screen. This works on one axis at a time: for a
 // column the result is its left edge, for a row its top edge, in pixels from column or row 0.
@@ -72,23 +57,80 @@ inline int32_t tile_px(int32_t zoom, int32_t n) {
     return int32_t(px_times_128 >= 0 ? px_times_128 / 128 : -((-px_times_128 + 127) / 128));
 }
 
-// Copies the tiles that are in the view before the camera moves by (dx, dy) but not after. DF is
-// about to forget them, but the lagging map still shows them, so they go into a past view.
-// The caller's copy(first, count) does the copying. It is called for each run of such tiles that
-// lie next to each other in memory: DF stores its tiles column by column, with tile (x, y) at
-// x * dim_y + y.
-template <class Copy>
-void copy_tiles_leaving_view(int32_t dx, int32_t dy, int32_t dim_x, int32_t dim_y, Copy copy) {
-    const int32_t leaving_rows = std::abs(dy);
-    const int32_t first_leaving_row = dy < 0 ? dim_y - leaving_rows : 0;
-    for (int32_t x = 0; x < dim_x; ++x) {
-        const bool column_leaves = x - dx < 0 || x - dx >= dim_x;
-        if (column_leaves)
-            copy(size_t(x * dim_y), size_t(dim_y));
-        else if (leaving_rows)
-            copy(size_t(x * dim_y + first_leaving_row), size_t(leaving_rows));
+// Which tiles are in the border. Only their places are kept here; the caller has an array of
+// dim_x * dim_y cells for the tiles themselves, stored column by column as DF does.
+//
+// A map tile's cell follows from its place on the map: (x modulo dim_x, y modulo dim_y). So when
+// the camera moves, the tiles already in the border stay where they are, and only those that just
+// left the view are copied. The cells have room for the view and the border together, so no two
+// tiles of the border share one.
+struct border_tiles {
+    struct tile {
+        int32_t x, y;
+        bool operator==(const tile &) const = default;
+    };
+    // Tiles to copy that lie next to each other, both in the view and in the border's cells.
+    struct run {
+        size_t view_first, border_first, count;
+    };
+
+    int32_t dim_x = 0, dim_y = 0;
+    std::vector<std::optional<tile>> tile_in; // by cell
+    std::vector<run> runs;                    // what the last camera move has to copy
+
+    // Empties the border, for a view of this many columns and rows.
+    void clear(int32_t view_dim_x, int32_t view_dim_y) {
+        dim_x = view_dim_x + 2 * border_width;
+        dim_y = view_dim_y + 2 * border_width;
+        tile_in.assign(size_t(dim_x) * size_t(dim_y), std::nullopt);
     }
-}
+
+    // The cell for a map tile, which may be left of the map or above it.
+    tile cell_of(tile t) const {
+        return {(t.x % dim_x + dim_x) % dim_x, (t.y % dim_y + dim_y) % dim_y};
+    }
+
+    // The cell that holds this map tile, if it is in the border.
+    std::optional<tile> find(tile t) const {
+        const tile cell = cell_of(t);
+        if (tile_in[size_t(cell.x * dim_y + cell.y)] != t)
+            return std::nullopt;
+        return cell;
+    }
+
+    // The top left tile of the view was `from` and is now `to`. Puts the tiles that left the view
+    // in the border, and returns what the caller must copy for that.
+    const std::vector<run> &camera_moved(tile from, tile to) {
+        runs.clear();
+        const int32_t view_dim_x = dim_x - 2 * border_width, view_dim_y = dim_y - 2 * border_width;
+        // The part of the old view that is in the new view or its border.
+        const int32_t first_x = std::max(from.x, to.x - border_width);
+        const int32_t end_x = std::min(from.x, to.x + border_width) + view_dim_x;
+        const int32_t first_y = std::max(from.y, to.y - border_width);
+        const int32_t end_y = std::min(from.y, to.y + border_width) + view_dim_y;
+        const auto keep = [&](int32_t x, int32_t y, int32_t past_y) {
+            while (y < past_y) {
+                const tile cell = cell_of({x, y});
+                const int32_t count = std::min(past_y - y, dim_y - cell.y);
+                const size_t border_first = size_t(cell.x * dim_y + cell.y);
+                runs.push_back({size_t((x - from.x) * view_dim_y + y - from.y), border_first,
+                                size_t(count)});
+                for (int32_t i = 0; i < count; ++i)
+                    tile_in[border_first + size_t(i)] = tile{x, y + i};
+                y += count;
+            }
+        };
+        for (int32_t x = first_x; x < end_x; ++x) {
+            if (x < to.x || x >= to.x + view_dim_x) {
+                keep(x, first_y, end_y);
+            } else {
+                keep(x, first_y, std::min(end_y, to.y));
+                keep(x, std::max(first_y, to.y + view_dim_y), end_y);
+            }
+        }
+        return runs;
+    }
+};
 
 enum direction { up, down, left, right };
 
@@ -217,9 +259,6 @@ struct map_lag {
         tiles -= std::copysign(distance, tiles);
     }
 
-    // Sets the speed at which the map gets to the camera in this many ms.
-    void catch_up_within(uint32_t ms) { catch_up_speed = std::fabs(tiles) / float(ms); }
-
     // A key is held: the map moves at velocity (in tiles per ms, below 0 for left or up, never 0)
     // for elapsed_ms, and the camera goes to the next whole tile ahead of it. It has to be ahead:
     // that makes DF fill in the tiles that are about to come into view. Returns the camera's new
@@ -241,19 +280,11 @@ struct map_lag {
     }
 };
 
-// The map as it is drawn on screen: how far it lags behind the camera along x and y, and which past
-// views fill the edge of the screen that the lag uncovers. Only the places of the past views are
-// kept here; the caller keeps the tiles themselves.
+// The map as it is drawn on screen: how far it lags behind the camera along x and y, and the border
+// that fills the edge of the screen which the lag uncovers.
 struct drawn_map {
-    using offsets = std::array<int32_t, max_past_views>;
-
     map_lag lag_x, lag_y;
-    uint32_t last_glide_start_ms = 0; // for camera moves no held key made
-    size_t past_view_count = 0;       // past view 0 is the newest
-    // How far the camera has moved since past view i was the view, so where to find a tile in it:
-    // what is at (x, y) in the view is at (x + past_offset_x[i], y + past_offset_y[i]) in past
-    // view i.
-    offsets past_offset_x{}, past_offset_y{};
+    border_tiles border;
 
     // The lag in pixels: how far from its normal place on screen the map must be drawn.
     std::pair<int32_t, int32_t> shift_px(int32_t zoom) const {
@@ -263,124 +294,38 @@ struct drawn_map {
         return {px(lag_x.tiles), px(lag_y.tiles)};
     }
 
-    // Whether the map is more than a tile behind, in a glide no held key made. A key pressed now
-    // cannot go on from there: each tile it scrolls adds a past view, which would push out the ones
-    // that the rest of the glide needs.
-    bool lags_over_a_tile() const {
-        return std::fabs(lag_x.tiles) > 1 || std::fabs(lag_y.tiles) > 1;
-    }
-
-    // Ends any glide: the map is drawn where the camera is.
-    void jump_to_camera() {
-        lag_x.tiles = lag_y.tiles = 0;
-        past_view_count = 0;
-    }
-
-    // The camera moved by (dx, dy) tiles and DF has filled the view for its new place. The view
-    // from before becomes past view 0 and the others move up one; the caller must do the same with
-    // the tiles. Returns false if the camera moved so far that the old and new view have no tile
-    // in common: there is nothing to glide over then, so the map jumps.
-    bool add_past_view(int32_t dx, int32_t dy, int32_t dim_x, int32_t dim_y) {
-        if (std::abs(dx) >= dim_x || std::abs(dy) >= dim_y) {
-            jump_to_camera();
-            return false;
-        }
-        past_view_count = std::min(past_view_count + 1, max_past_views);
-        for (size_t i = past_view_count - 1; i > 0; --i) {
-            past_offset_x[i] = past_offset_x[i - 1] + dx;
-            past_offset_y[i] = past_offset_y[i - 1] + dy;
-        }
-        past_offset_x[0] = dx;
-        past_offset_y[0] = dy;
-        return true;
-    }
-
-    // Call after add_past_view if no held key made the move. Starts the glide to the camera's new
-    // place. See max_glide_ms for how long it takes.
-    void glide_to_camera(int32_t dx, int32_t dy, uint32_t now_ms) {
-        const uint32_t glide_ms = std::clamp(now_ms - last_glide_start_ms, 1u, max_glide_ms);
-        last_glide_start_ms = now_ms;
-        if (dx && dy)
-            glide_diagonally(dx, dy);
-        else if (dx)
-            glide_along(lag_x, dx, past_offset_x, lag_y, past_offset_y);
-        else
-            glide_along(lag_y, dy, past_offset_y, lag_x, past_offset_x);
-        lag_x.catch_up_within(glide_ms);
-        lag_y.catch_up_within(glide_ms);
-    }
+    // The map is drawn where the camera is.
+    void jump_to_camera() { lag_x.tiles = lag_y.tiles = 0; }
 
     // Finds what to draw on the part of the screen that the view no longer covers, now that the
-    // map is drawn shifted by (shift_x, shift_y) pixels. For each tile there it calls
-    // draw(past_view, x, y, px, py): draw tile (x, y) of that past view at (px, py), in pixels from
-    // where the map starts without a shift. A diagonal scroll also uncovers a bit of two corners
-    // that were never in view, so no past view has them. For those, past_view is nullopt and (x, y)
-    // is the nearest tile of the view, drawn there as a stand-in.
+    // map is drawn shifted by (shift_x, shift_y) pixels; camera is the top left tile of the view.
+    // For each tile there it calls draw(in_border, x, y, px, py): draw the tile in cell (x, y) of
+    // the border at (px, py), in pixels from where the map starts without a shift. A diagonal
+    // scroll also uncovers a bit of two corners that were never in view. For those in_border is
+    // false and (x, y) is the nearest tile of the view, drawn there as a stand-in.
     template <class Draw>
-    void each_uncovered_tile(int32_t zoom, int32_t dim_x, int32_t dim_y, int32_t shift_x,
-                             int32_t shift_y, Draw draw) const {
+    void each_uncovered_tile(int32_t zoom, border_tiles::tile camera, int32_t dim_x, int32_t dim_y,
+                             int32_t shift_x, int32_t shift_y, Draw draw) const {
         const int32_t tile_size = std::max(tile_px(zoom, 1), 1);
         const int32_t width = tile_px(zoom, dim_x), height = tile_px(zoom, dim_y);
-        const auto on_screen = [&](int32_t px, int32_t py) {
-            return px + tile_size > 0 && px < width && py + tile_size > 0 && py < height;
-        };
-        const auto newest_past_view_with = [&](int32_t tx, int32_t ty) -> std::optional<size_t> {
-            for (size_t i = 0; i < past_view_count; ++i) {
-                const int32_t past_x = tx + past_offset_x[i], past_y = ty + past_offset_y[i];
-                if (past_x >= 0 && past_x < dim_x && past_y >= 0 && past_y < dim_y)
-                    return i;
-            }
-            return std::nullopt;
-        };
         const auto draw_if_visible = [&](int32_t tx, int32_t ty) {
             const int32_t px = shift_x + tile_px(zoom, tx), py = shift_y + tile_px(zoom, ty);
-            if (!on_screen(px, py))
+            if (px + tile_size <= 0 || px >= width || py + tile_size <= 0 || py >= height)
                 return;
-            if (const auto past_view = newest_past_view_with(tx, ty))
-                draw(past_view, tx + past_offset_x[*past_view], ty + past_offset_y[*past_view], px,
-                     py);
+            if (const auto cell = border.find({camera.x + tx, camera.y + ty}))
+                draw(true, cell->x, cell->y, px, py);
             else
-                draw(past_view, std::clamp(tx, 0, dim_x - 1), std::clamp(ty, 0, dim_y - 1), px, py);
+                draw(false, std::clamp(tx, 0, dim_x - 1), std::clamp(ty, 0, dim_y - 1), px, py);
         };
 
-        // Visit the tiles outside the view, but only as far out as the shift can bring on screen:
-        // for each column those above the view, then those beside them, then those below.
-        const int32_t reach_x = std::abs(shift_x) / tile_size + 1;
-        const int32_t reach_y = std::abs(shift_y) / tile_size + 1;
-        for (int32_t tx = -reach_x; tx < dim_x + reach_x; ++tx) {
-            for (int32_t ty = -reach_y; ty < 0; ++ty)
-                draw_if_visible(tx, ty);
+        // The map lags less than a tile, so only the tiles right next to the view can show.
+        for (int32_t tx = -1; tx <= dim_x; ++tx) {
+            draw_if_visible(tx, -1);
             if (tx < 0 || tx >= dim_x)
                 for (int32_t ty = 0; ty < dim_y; ++ty)
                     draw_if_visible(tx, ty);
-            for (int32_t ty = dim_y; ty < dim_y + reach_y; ++ty)
-                draw_if_visible(tx, ty);
+            draw_if_visible(tx, dim_y);
         }
-    }
-
-private:
-    // Starts a glide for a camera move along one axis. A glide still going on is added to it, but
-    // the map can only lag as far as there are past views to fill the edge. A past view from before
-    // a move along the other axis lacks part of that edge, so it and the older ones do not count.
-    void glide_along(map_lag &along, int32_t moved, const offsets &offset_along, map_lag &across,
-                     const offsets &offset_across) {
-        int32_t min_lag = 0, max_lag = 0;
-        for (size_t i = 0; i < past_view_count && !offset_across[i]; ++i) {
-            min_lag = std::min(min_lag, offset_along[i]);
-            max_lag = std::max(max_lag, offset_along[i]);
-        }
-        along.tiles = std::clamp(along.tiles + float(moved), float(min_lag), float(max_lag));
-        across.tiles = 0; // a glide along the other axis ends here
-    }
-
-    // Starts a glide for a camera move along both axes at once.
-    // shortcut: only a single step glides (walking in adventure mode), a longer one jumps. No
-    // past view has the corners it uncovers. The nearest tile can stand in for one, but a larger
-    // corner would look wrong. To glide further, DF would have to fill the corners first.
-    void glide_diagonally(int32_t dx, int32_t dy) {
-        const bool single_step = std::abs(dx) == 1 && std::abs(dy) == 1;
-        lag_x.tiles = single_step ? std::clamp(lag_x.tiles + float(dx), -1.0f, 1.0f) : 0;
-        lag_y.tiles = single_step ? std::clamp(lag_y.tiles + float(dy), -1.0f, 1.0f) : 0;
     }
 };
 

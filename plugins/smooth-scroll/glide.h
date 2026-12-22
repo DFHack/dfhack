@@ -44,8 +44,13 @@ constexpr float default_speed = 12;
 constexpr uint32_t max_frame_ms = 100;
 
 // How many columns and rows the border has on each side of the view. The map lags less than a tile,
-// so only one of them shows at a time. The second is for turning back on a slow frame, which can
-// move the camera by two tiles at once.
+// so only the ones right next to the view are ever drawn, and a straight scroll needs no more.
+//
+// The second is for the corners of a diagonal scroll. Say column 98 is the left edge of the view.
+// The player scrolls right until the view starts at column 100, so 98 is now two columns outside
+// it. Then the player scrolls up and to the left. When the view is back at column 98 it has also
+// moved up a row, and its old bottom row shows below it for a moment. The left end of that row is
+// in column 98, which was not in view since: only the border still has that tile.
 constexpr int32_t border_width = 2;
 
 // Where column n or row n of the view is drawn on screen. This works on one axis at a time: for a
@@ -301,8 +306,9 @@ struct drawn_map {
     // map is drawn shifted by (shift_x, shift_y) pixels; camera is the top left tile of the view.
     // For each tile there it calls draw(in_border, x, y, px, py): draw the tile in cell (x, y) of
     // the border at (px, py), in pixels from where the map starts without a shift. A diagonal
-    // scroll also uncovers a bit of two corners that were never in view. For those in_border is
-    // false and (x, y) is the nearest tile of the view, drawn there as a stand-in.
+    // scroll also uncovers a bit of the corners, where the tile was often never in view. If the
+    // border does not have it, in_border is false and (x, y) is the nearest tile of the view,
+    // drawn there as a stand-in.
     template <class Draw>
     void each_uncovered_tile(int32_t zoom, border_tiles::tile camera, int32_t dim_x, int32_t dim_y,
                              int32_t shift_x, int32_t shift_y, Draw draw) const {

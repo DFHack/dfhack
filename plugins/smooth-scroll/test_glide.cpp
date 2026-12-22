@@ -304,6 +304,12 @@ void test_keys() {
     }
     h.key_event(4000, true); // no such key
 
+    // A key SDL cannot name does not hide the camera key.
+    h = {};
+    h.key_event(82, true);
+    h.key_event(0, true);
+    assert(h.press(up, false) && h.scrolling[up].code == 82 && h.known[up] == 82);
+
     // A script's key while two others are down tells nothing about the key for up.
     h = {};
     h.key_event(d, true);

@@ -87,7 +87,7 @@ struct held_keys {
 
     // SDL saw a key go down (or repeat) or up.
     void key_event(size_t code, bool down) {
-        if (code >= keyboard.size())
+        if (code == 0 || code >= keyboard.size()) // 0: a key SDL cannot name
             return;
         auto &key = keyboard[code];
         if (down && !key.down)

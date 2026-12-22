@@ -63,7 +63,6 @@ struct visual_context {
     df::coord2d clip_min;
     df::coord2d clip_max;
     int32_t zoom;
-    df::coord2d origin;
     df::coord2d screen_dimensions;
 
     bool operator==(const visual_context &) const = default;
@@ -87,7 +86,8 @@ constexpr int32_t native_viewport_zoom = 128;
 void update_visual_context(const df::renderer_2d_base *renderer, const df::graphic_viewportst *vp) {
     // window_x/window_y are deliberately excluded: a horizontal/vertical scroll
     // is followed, not reset. window_z (z-level) stays, since a z change is not
-    // followable.
+    // followable. The renderer origin is left out too: it says where the map is on screen
+    // right now and may change every frame, so every draw reads it anew.
     const visual_context context = {
         .z_level = window_z ? *window_z : 0,
         .viewport_dimensions = df::coord2d(vp->dim_x, vp->dim_y),
@@ -95,7 +95,6 @@ void update_visual_context(const df::renderer_2d_base *renderer, const df::graph
         .clip_min = df::coord2d(vp->clipx[0], vp->clipy[0]),
         .clip_max = df::coord2d(vp->clipx[1], vp->clipy[1]),
         .zoom = renderer->viewport_zoom_factor,
-        .origin = df::coord2d(renderer->origin_x, renderer->origin_y),
         .screen_dimensions = df::coord2d(gps->dimx, gps->dimy),
     };
     const bool changed =

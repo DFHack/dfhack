@@ -18,8 +18,8 @@ namespace {
 
 constexpr int32_t dim_x = 25, dim_y = 17;
 
-// Copies as the plugin makes them; 1 marks a tile a ghost holds.
-using copies = std::array<std::vector<uint8_t>, max_ghosts>;
+// Copies as the plugin makes them; 1 marks a tile a past view holds.
+using copies = std::array<std::vector<uint8_t>, max_past_views>;
 void copy_leaving_tiles(copies &c, int32_t dx, int32_t dy) {
     std::rotate(c.rbegin(), c.rbegin() + 1, c.rend());
     c[0].assign(size_t(dim_x * dim_y), 0);
@@ -30,7 +30,8 @@ void copy_leaving_tiles(copies &c, int32_t dx, int32_t dy) {
 }
 
 // Checks that the map covers the viewport: every pixel drawn once, each uncovered tile from the
-// newest ghost that holds it and has it copied, and a stand-in only for the corners of a diagonal.
+// newest past view that holds it and has it copied, and a stand-in only for the corners of a
+// diagonal.
 void check_cover(const map_glide &g, int32_t zoom, const copies *c = nullptr) {
     const auto [sx, sy] = g.shift_px(zoom);
     const int32_t t = tile_px(zoom, 1), w = tile_px(zoom, dim_x), h = tile_px(zoom, dim_y);
@@ -51,23 +52,23 @@ void check_cover(const map_glide &g, int32_t zoom, const copies *c = nullptr) {
                 mark(px, py);
         }
     g.each_uncovered_tile(zoom, dim_x, dim_y, sx, sy,
-                          [&, sx = sx, sy = sy](std::optional<size_t> ghost, int32_t tx, int32_t ty,
-                                                int32_t px, int32_t py) {
+                          [&, sx = sx, sy = sy](std::optional<size_t> past_view, int32_t tx,
+                                                int32_t ty, int32_t px, int32_t py) {
         mark(px, py);
         assert(held(tx, ty));
         // The same map tile in DF's arrays. Zooms here are multiples of 4, so tiles are even.
         const int32_t x = (px - sx) / t, y = (py - sy) / t;
-        for (size_t j = 0; j < ghost.value_or(g.ghost_count); ++j)
-            assert(!held(x + g.ghost_offset_x[j], y + g.ghost_offset_y[j]));
-        if (ghost) {
-            assert(tx == x + g.ghost_offset_x[*ghost] && ty == y + g.ghost_offset_y[*ghost]);
-            assert(!c || (*c)[*ghost][size_t(tx * dim_y + ty)]);
+        for (size_t j = 0; j < past_view.value_or(g.past_view_count); ++j)
+            assert(!held(x + g.past_offset_x[j], y + g.past_offset_y[j]));
+        if (past_view) {
+            assert(tx == x + g.past_offset_x[*past_view] && ty == y + g.past_offset_y[*past_view]);
+            assert(!c || (*c)[*past_view][size_t(tx * dim_y + ty)]);
         } else {
             // Only near a corner: no further in than the copies are off on that axis.
             int32_t far_x = 0, far_y = 0;
-            for (size_t j = 0; j < g.ghost_count; ++j) {
-                far_x = std::max(far_x, std::abs(g.ghost_offset_x[j]));
-                far_y = std::max(far_y, std::abs(g.ghost_offset_y[j]));
+            for (size_t j = 0; j < g.past_view_count; ++j) {
+                far_x = std::max(far_x, std::abs(g.past_offset_x[j]));
+                far_y = std::max(far_y, std::abs(g.past_offset_y[j]));
             }
             assert(std::min(x, dim_x - 1 - x) < far_x && std::min(y, dim_y - 1 - y) < far_y);
             assert(tx == std::clamp(x, 0, dim_x - 1) && ty == std::clamp(y, 0, dim_y - 1));
@@ -88,7 +89,7 @@ struct view {
         if (vx != 0) x = g.x.scroll(x, vx, ms, -12, 179); else g.x.catch_up(ms);
         if (vy != 0) y = g.y.scroll(y, vy, ms, -8, 183); else g.y.catch_up(ms);
         if (x != px || y != py)
-            assert(g.add_ghost(x - px, y - py, dim_x, dim_y));
+            assert(g.add_past_view(x - px, y - py, dim_x, dim_y));
     }
 };
 
@@ -178,31 +179,31 @@ void test_random_scrolling() {
 // A move no key made glides within max_glide_ms, or within the time since the last one.
 void test_moves_no_key_made() {
     view s;
-    assert(s.g.add_ghost(10, 0, dim_x, dim_y));
+    assert(s.g.add_past_view(10, 0, dim_x, dim_y));
     s.g.glide_to_camera(10, 0, 5000);
     assert(s.g.lags_over_a_tile()); // a key pressed now lets go of this glide
     assert(s.g.x.lag == 10 && s.g.shift_px(192) == std::make_pair(480, 0));
     check_cover(s.g, 128);
     s.g.x.catch_up(100);
     assert(near(s.g.x.lag, 7.5f));
-    assert(s.g.add_ghost(10, 0, dim_x, dim_y));
+    assert(s.g.add_past_view(10, 0, dim_x, dim_y));
     s.g.glide_to_camera(10, 0, 5100);
     assert(near(s.g.x.lag, 17.5f) && near(s.g.x.catch_up_speed, 0.175f));
     check_cover(s.g, 128);
-    assert(s.g.add_ghost(10, 0, dim_x, dim_y));
+    assert(s.g.add_past_view(10, 0, dim_x, dim_y));
     s.g.glide_to_camera(10, 0, 5101);
-    assert(near(s.g.x.lag, 27.5f) && s.g.add_ghost(10, 0, dim_x, dim_y));
+    assert(near(s.g.x.lag, 27.5f) && s.g.add_past_view(10, 0, dim_x, dim_y));
     s.g.glide_to_camera(10, 0, 5102); // no further back than the copies reach
     assert(s.g.x.lag == 30);
     check_cover(s.g, 128);
-    assert(s.g.add_ghost(0, -5, dim_x, dim_y));
+    assert(s.g.add_past_view(0, -5, dim_x, dim_y));
     s.g.glide_to_camera(0, -5, 5200); // the other axis lands at once
     assert(s.g.x.lag == 0 && s.g.y.lag == -5);
     check_cover(s.g, 128);
-    assert(s.g.add_ghost(3, 3, dim_x, dim_y));
+    assert(s.g.add_past_view(3, 3, dim_x, dim_y));
     s.g.glide_to_camera(3, 3, 5300);
     assert(s.g.shift_px(128) == std::make_pair(0, 0));
-    assert(s.g.add_ghost(-1, 1, dim_x, dim_y)); // a single diagonal step glides
+    assert(s.g.add_past_view(-1, 1, dim_x, dim_y)); // a single diagonal step glides
     s.g.glide_to_camera(-1, 1, 5500);
     assert(s.g.shift_px(128) == std::make_pair(-32, 32));
     check_cover(s.g, 128);
@@ -211,12 +212,12 @@ void test_moves_no_key_made() {
     assert(s.g.shift_px(128) == std::make_pair(-16, 16));
     check_cover(s.g, 128);
     s.g.jump_to_camera();
-    assert(s.g.add_ghost(1, 1, dim_x, dim_y));
+    assert(s.g.add_past_view(1, 1, dim_x, dim_y));
     s.g.glide_to_camera(1, 1, 6000);
-    assert(s.g.add_ghost(10, 0, dim_x, dim_y));
-    s.g.glide_to_camera(10, 0, 6001); // the ghost from before the diagonal step does not count
+    assert(s.g.add_past_view(10, 0, dim_x, dim_y));
+    s.g.glide_to_camera(10, 0, 6001); // the past view from before the diagonal step does not count
     assert(s.g.x.lag == 10 && s.g.y.lag == 0);
-    assert(!s.g.add_ghost(dim_x, 0, dim_x, dim_y) && s.g.ghost_count == 0);
+    assert(!s.g.add_past_view(dim_x, 0, dim_x, dim_y) && s.g.past_view_count == 0);
 }
 
 // The same for moves of any size no key made.
@@ -233,7 +234,7 @@ void test_random_moves_no_key_made() {
         const int32_t dy = !dx || !rnd(4) ? rnd(2 * dim_y - 1) - dim_y + 1 : 0;
         if (!dx && !dy)
             continue;
-        assert(g.add_ghost(dx, dy, dim_x, dim_y));
+        assert(g.add_past_view(dx, dy, dim_x, dim_y));
         copy_leaving_tiles(c, dx, dy);
         g.glide_to_camera(dx, dy, i * 100);
         check_cover(g, 16 + 4 * rnd(5), &c);

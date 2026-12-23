@@ -71,15 +71,18 @@ template <class Visit> void each_tile_around_view(int32_t dim_x, int32_t dim_y, 
     }
 }
 
-// Which tiles are in the border, and where the picture of each is kept. The caller has the
-// pictures, in arrays with room for one picture per border tile. A tile gets an index in those
-// arrays and keeps it while it is in the border, so its picture never has to move. Tiles that are
-// no longer next to the view are removed before new ones are added, and leave their index to those.
+// Which tiles are in the border, and where the picture of each is kept. The pictures themselves are
+// in arrays that the caller has, with room for one picture per border tile.
+//
+// Those arrays have no order: a new tile gets any free index, and index_of_tile remembers which.
+// Say tile (10, 15) gets index 7. Its picture stays at 7 until the tile is no longer next to the
+// view; then 7 is free for another tile. So a camera move copies only the new tiles' pictures.
 struct border_tiles {
     // A tile to copy from the view to the border, as the index in each.
     struct tile_copy {
         size_t view_index, border_index;
     };
+    // Calling a coord2d gives its hash; DFHack has no std::hash for it.
     struct tile_hash {
         size_t operator()(df::coord2d tile) const { return tile(); }
     };
@@ -152,6 +155,7 @@ struct border_tiles {
             const df::coord2d tile = new_view + df::coord2d(x, y);
             if (!in_view(old_view, tile))
                 return;
+            // DF keeps the view column by column, each from top to bottom.
             const int32_t index = (tile.x - old_view.x) * view_dim_y + tile.y - old_view.y;
             tiles_to_copy.push_back({size_t(index), add(tile)});
         });

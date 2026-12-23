@@ -85,7 +85,7 @@ template <class Visit> void each_tile_around_view(int32_t dim_x, int32_t dim_y, 
 struct border_tiles {
     // A tile to copy from the view to the border, as the index in each.
     struct tile_copy {
-        size_t in_view, in_border;
+        size_t view_index, border_index;
     };
 
     int32_t view_dim_x = 0, view_dim_y = 0;

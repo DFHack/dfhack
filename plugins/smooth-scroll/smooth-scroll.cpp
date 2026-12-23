@@ -135,14 +135,14 @@ struct border_viewport {
             vp.flag = src->flag;
 #define COPY(name)                                                                             \
     for (const auto &tile : tiles)                                                             \
-        vp.name[tile.in_border] = src ? src->name##_old[tile.in_view] : 0;
+        vp.name[tile.border_index] = src ? src->name##_old[tile.view_index] : 0;
         TILE_ARRAYS(COPY)
 #undef COPY
     }
 
     // Copies one tile from the arrays DF just filled; null as above.
-    void copy_filled(const df::graphic_viewportst *src, size_t view_cell, size_t border_cell) {
-#define COPY(name) vp.name[border_cell] = src ? src->name[view_cell] : 0;
+    void copy_filled(const df::graphic_viewportst *src, size_t view_index, size_t border_index) {
+#define COPY(name) vp.name[border_index] = src ? src->name[view_index] : 0;
         TILE_ARRAYS(COPY)
 #undef COPY
     }

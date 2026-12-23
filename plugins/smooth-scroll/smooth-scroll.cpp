@@ -32,7 +32,6 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -47,6 +46,7 @@
 
 #include "Core.h"
 #include "MemAccess.h"
+#include "MiscUtils.h"
 #include "PluginManager.h"
 #include "VTableInterpose.h"
 #include "modules/DFSDL.h"
@@ -581,10 +581,8 @@ void remove_hooks() {
 command_result smooth_scroll_command(color_ostream &out, std::vector<std::string> &params) {
     std::lock_guard<std::mutex> lock(mtx);
     if (params.size() == 2 && params[0] == "speed") {
-        const std::string &s = params[1];
-        uint32_t tiles = 0;
-        const auto [end, err] = std::from_chars(s.data(), s.data() + s.size(), tiles);
-        if (err != std::errc() || end != s.data() + s.size() || tiles < 1 || tiles > 200)
+        const int tiles = string_to_int(params[1]);
+        if (tiles < 1 || tiles > 200)
             return CR_WRONG_USAGE;
         speed = float(tiles);
     } else if (!params.empty()) {

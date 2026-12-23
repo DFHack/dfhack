@@ -131,16 +131,16 @@ struct border_viewport {
     // Copies the tiles that left the view from the arrays DF showed before its latest fill. If DF
     // did not draw this viewport then, or does not now (src is null), they are left empty.
     void copy_shown(const df::graphic_viewportst *src,
-                    const std::vector<smooth_scroll::border_tiles::run> &runs) {
+                    const std::vector<smooth_scroll::border_tiles::copy_range> &ranges) {
         if (src)
             vp.flag = src->flag;
 #define COPY(name)                                                                             \
-    for (const auto &run : runs) {                                                             \
-        auto *to = vp.name + run.border_first;                                                 \
+    for (const auto &range : ranges) {                                                         \
+        auto *to = vp.name + range.first_in_border;                                            \
         if (src)                                                                               \
-            std::copy_n(src->name##_old + run.view_first, run.count, to);                      \
+            std::copy_n(src->name##_old + range.first_in_view, range.count, to);               \
         else                                                                                   \
-            std::fill_n(to, run.count, 0);                                                     \
+            std::fill_n(to, range.count, 0);                                                   \
     }
         TILE_ARRAYS(COPY)
 #undef COPY
@@ -328,7 +328,7 @@ template <class DfFill> void fill_outside_view(int32_t x, int32_t y, DfFill df_f
 // but that were never in the view. Also once the keys are up: a corner can come into view in
 // the last bit of the glide.
 template <class DfFill> void fill_corners(DfFill df_fill) {
-    std::vector<smooth_scroll::border_tiles::tile> corners;
+    std::vector<smooth_scroll::border_tiles::position> corners;
     {
         std::lock_guard<std::mutex> lock(mtx);
         if (!gps->main_viewport || !fill.same_size(fill.viewport_zoom_factor, gps->main_viewport))
@@ -357,13 +357,13 @@ void after_fill() {
     const bool moved = x != fill.x || y != fill.y;
     if (!same_view) {
         map.jump_to_camera();
-        map.border.clear(main->dim_x, main->dim_y);
+        map.border.reset(main->dim_x, main->dim_y);
         for (auto &b : border_viewports)
-            b.resize(map.border.dim_x, map.border.dim_y);
+            b.resize(map.border.cell_columns, map.border.cell_rows);
     } else if (moved && scrolled) {
-        const auto &runs = map.border.camera_moved({fill.x, fill.y}, {x, y});
+        const auto &ranges = map.border.camera_moved({fill.x, fill.y}, {x, y});
         for (size_t s = 0; s < slots; ++s) // _old of a viewport not drawn holds some other view
-            border_viewports[s].copy_shown(fill.drawn[s] ? drawn_vp(s) : nullptr, runs);
+            border_viewports[s].copy_shown(fill.drawn[s] ? drawn_vp(s) : nullptr, ranges);
     } else if (moved) {
         map.jump_to_camera();
     }

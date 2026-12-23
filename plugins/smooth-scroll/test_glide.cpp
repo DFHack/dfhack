@@ -27,8 +27,8 @@ struct view {
     int corners_filled = 0;
 
     view() {
-        g.border.clear(dim_x, dim_y);
-        border.assign(g.border.tile_in.size(), -1);
+        g.border.reset(dim_x, dim_y);
+        border.assign(g.border.tile_in_cell.size(), -1);
     }
     static int32_t number(int32_t tx, int32_t ty) { return (tx + 500) * 1000 + ty + 500; }
     float map_x() const { return float(x) - g.lag_x.tiles; }
@@ -53,11 +53,11 @@ struct view {
         std::vector<int32_t> shown(size_t(dim_x * dim_y));
         for (int32_t i = 0; i < dim_x * dim_y; ++i)
             shown[size_t(i)] = number(from_x + i / dim_y, from_y + i % dim_y);
-        for (const auto &run : g.border.camera_moved({from_x, from_y}, {x, y})) {
-            assert(run.count > 0 && run.view_first + run.count <= shown.size());
-            assert(run.border_first + run.count <= border.size());
-            std::copy_n(shown.begin() + int(run.view_first), run.count,
-                        border.begin() + int(run.border_first));
+        for (const auto &range : g.border.camera_moved({from_x, from_y}, {x, y})) {
+            assert(range.count > 0 && range.first_in_view + range.count <= shown.size());
+            assert(range.first_in_border + range.count <= border.size());
+            std::copy_n(shown.begin() + int(range.first_in_view), range.count,
+                        border.begin() + int(range.first_in_border));
         }
     }
 
@@ -87,8 +87,7 @@ struct view {
             assert(px == shift_x + tile_start_px(zoom, tx));
             assert(py == shift_y + tile_start_px(zoom, ty));
             const auto cell = g.border.find({x + tx, y + ty});
-            assert(cell && border[size_t(cell->x * g.border.dim_y + cell->y)] ==
-                               number(x + tx, y + ty));
+            assert(cell && border[g.border.index_of(*cell)] == number(x + tx, y + ty));
         });
         for (const auto d : drawn)
             assert(d);
@@ -228,8 +227,7 @@ void test_border_after_any_move() {
                 const auto cell = s.g.border.find({tx, ty});
                 assert(cell || in(s.x, s.y) || !in(from_x, from_y));
                 if (cell)
-                    assert(s.border[size_t(cell->x * s.g.border.dim_y + cell->y)] ==
-                           view::number(tx, ty));
+                    assert(s.border[s.g.border.index_of(*cell)] == view::number(tx, ty));
             }
     }
 }

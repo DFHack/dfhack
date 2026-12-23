@@ -55,88 +55,98 @@ inline int32_t tile_start_px(int32_t viewport_zoom_factor, int32_t n) {
     return viewport_zoom_factor * n / 4;
 }
 
-// Which tiles are in the border. Only their places are kept here; the caller has an array of
-// dim_x * dim_y cells for the tiles themselves, stored column by column as DF does.
+// Which tiles are in the border. Only their positions on the map are kept here; the caller has an
+// array of cell_columns * cell_rows cells for the tiles themselves, stored column by column as DF
+// does.
 //
-// A map tile's cell follows from its place on the map: (x modulo dim_x, y modulo dim_y). So when
-// the camera moves, the tiles already in the border stay where they are, and only those that just
-// left the view are copied. The cells have room for the view and the border together, so no two
-// tiles of the border share one.
+// A tile's cell follows from its position: (x modulo cell_columns, y modulo cell_rows). With 22
+// columns of cells, map column 25 goes in cell column 3, and so does column 47. So when the camera
+// moves, the tiles already in the border stay where they are, and only new ones are copied. There
+// are cells for the view and the border together, so no two tiles of the border share one.
 struct border_tiles {
-    struct tile {
+    // Of a tile on the map, or of a cell.
+    struct position {
         int32_t x, y;
-        bool operator==(const tile &) const = default;
+        bool operator==(const position &) const = default;
     };
-    // Tiles to copy that lie next to each other, both in the view and in the border's cells.
-    struct run {
-        size_t view_first, border_first, count;
+    // Tiles to copy from the view to the border. They lie next to each other in both, so only the
+    // index of the first is given.
+    struct copy_range {
+        size_t first_in_view, first_in_border, count;
     };
 
-    int32_t dim_x = 0, dim_y = 0;
-    std::vector<std::optional<tile>> tile_in; // by cell
-    std::vector<run> runs;                    // what the last camera move has to copy
+    int32_t cell_columns = 0, cell_rows = 0;
+    std::vector<std::optional<position>> tile_in_cell; // by index_of the cell
+    std::vector<copy_range> ranges_to_copy;            // for the last camera move
 
-    // Empties the border, for a view of this many columns and rows.
-    void clear(int32_t view_dim_x, int32_t view_dim_y) {
+    // Empties the border and makes it fit a view of this many columns and rows.
+    void reset(int32_t view_dim_x, int32_t view_dim_y) {
         // The border is one tile wide on each side of the view. That is enough, as the map is
         // always less than a tile behind the camera.
-        dim_x = view_dim_x + 2;
-        dim_y = view_dim_y + 2;
-        tile_in.assign(size_t(dim_x) * size_t(dim_y), std::nullopt);
+        cell_columns = view_dim_x + 2;
+        cell_rows = view_dim_y + 2;
+        tile_in_cell.assign(size_t(cell_columns) * size_t(cell_rows), std::nullopt);
     }
 
     // The cell for a map tile, which may be left of the map or above it.
-    tile cell_of(tile t) const {
-        return {(t.x % dim_x + dim_x) % dim_x, (t.y % dim_y + dim_y) % dim_y};
+    position cell_of(position tile) const {
+        return {(tile.x % cell_columns + cell_columns) % cell_columns,
+                (tile.y % cell_rows + cell_rows) % cell_rows};
     }
 
+    // Where a cell is in the caller's array.
+    size_t index_of(position cell) const { return size_t(cell.x * cell_rows + cell.y); }
+
     // The cell that holds this map tile, if it is in the border.
-    std::optional<tile> find(tile t) const {
-        const tile cell = cell_of(t);
-        if (tile_in[size_t(cell.x * dim_y + cell.y)] != t)
+    std::optional<position> find(position tile) const {
+        const position cell = cell_of(tile);
+        if (tile_in_cell[index_of(cell)] != tile)
             return std::nullopt;
         return cell;
     }
 
-    // Puts a tile in the border that was never in the view, and returns the cell to fill for it.
-    size_t add(tile t) {
-        const tile cell = cell_of(t);
-        const size_t index = size_t(cell.x * dim_y + cell.y);
-        tile_in[index] = t;
+    // Puts a tile in the border that was never in the view, and returns the index of the cell to
+    // fill for it.
+    size_t add(position tile) {
+        const size_t index = index_of(cell_of(tile));
+        tile_in_cell[index] = tile;
         return index;
     }
 
-    // The top left tile of the view was `from` and is now `to`. Puts the tiles that left the view
-    // in the border, and returns what the caller must copy for that.
-    const std::vector<run> &camera_moved(tile from, tile to) {
-        runs.clear();
-        const int32_t view_dim_x = dim_x - 2, view_dim_y = dim_y - 2;
+    // The camera moved: the top left tile of the view was old_view and is now new_view. Of the
+    // tiles that left the view, puts those right next to the new view in the border, and returns
+    // what the caller must copy for that.
+    const std::vector<copy_range> &camera_moved(position old_view, position new_view) {
+        ranges_to_copy.clear();
+        const int32_t view_dim_x = cell_columns - 2, view_dim_y = cell_rows - 2;
         // The part of the old view that is in the new view or its border.
-        const int32_t first_x = std::max(from.x, to.x - 1);
-        const int32_t end_x = std::min(from.x, to.x + 1) + view_dim_x;
-        const int32_t first_y = std::max(from.y, to.y - 1);
-        const int32_t end_y = std::min(from.y, to.y + 1) + view_dim_y;
-        const auto keep = [&](int32_t x, int32_t y, int32_t past_y) {
-            while (y < past_y) {
-                const tile cell = cell_of({x, y});
-                const int32_t count = std::min(past_y - y, dim_y - cell.y);
-                const size_t border_first = size_t(cell.x * dim_y + cell.y);
-                runs.push_back({size_t((x - from.x) * view_dim_y + y - from.y), border_first,
-                                size_t(count)});
+        const int32_t first_x = std::max(old_view.x, new_view.x - 1);
+        const int32_t end_x = std::min(old_view.x, new_view.x + 1) + view_dim_x;
+        const int32_t first_y = std::max(old_view.y, new_view.y - 1);
+        const int32_t end_y = std::min(old_view.y, new_view.y + 1) + view_dim_y;
+        // Adds the tiles of column x from row y up to part_end_y. Where the cells wrap
+        // around to row 0, a new range starts.
+        const auto add_column_part = [&](int32_t x, int32_t y, int32_t part_end_y) {
+            while (y < part_end_y) {
+                const position cell = cell_of({x, y});
+                const int32_t count = std::min(part_end_y - y, cell_rows - cell.y);
+                const int32_t first_in_view = (x - old_view.x) * view_dim_y + y - old_view.y;
+                const size_t first_in_border = index_of(cell);
+                ranges_to_copy.push_back({size_t(first_in_view), first_in_border, size_t(count)});
                 for (int32_t i = 0; i < count; ++i)
-                    tile_in[border_first + size_t(i)] = tile{x, y + i};
+                    tile_in_cell[first_in_border + size_t(i)] = position{x, y + i};
                 y += count;
             }
         };
         for (int32_t x = first_x; x < end_x; ++x) {
-            if (x < to.x || x >= to.x + view_dim_x) {
-                keep(x, first_y, end_y);
-            } else {
-                keep(x, first_y, std::min(end_y, to.y));
-                keep(x, std::max(first_y, to.y + view_dim_y), end_y);
+            if (x < new_view.x || x >= new_view.x + view_dim_x) {
+                add_column_part(x, first_y, end_y);
+            } else { // only the rows above and below the new view
+                add_column_part(x, first_y, std::min(end_y, new_view.y));
+                add_column_part(x, std::max(first_y, new_view.y + view_dim_y), end_y);
             }
         }
-        return runs;
+        return ranges_to_copy;
     }
 };
 
@@ -340,15 +350,15 @@ struct drawn_map {
     // (10, 10) to (11, 11) with a view of 20 by 20. Column 10 and row 10 still show at the left and
     // the top of the screen, down to tile (10, 30) and across to tile (30, 10). The last view ended
     // at column 29 and row 29, so it had neither of those two.
-    std::vector<border_tiles::tile> unknown_tiles(int32_t viewport_zoom_factor,
-                                                  border_tiles::tile last,
-                                                  border_tiles::tile camera, int32_t dim_x,
+    std::vector<border_tiles::position> unknown_tiles(int32_t viewport_zoom_factor,
+                                                  border_tiles::position last,
+                                                  border_tiles::position camera, int32_t dim_x,
                                                   int32_t dim_y) const {
-        std::vector<border_tiles::tile> unknown;
+        std::vector<border_tiles::position> unknown;
         const auto [shift_x, shift_y] = shift_px(viewport_zoom_factor);
         each_uncovered_tile(viewport_zoom_factor, dim_x, dim_y, shift_x, shift_y,
                             [&](int32_t tx, int32_t ty, int32_t, int32_t) {
-            const border_tiles::tile t = {camera.x + tx, camera.y + ty};
+            const border_tiles::position t = {camera.x + tx, camera.y + ty};
             const bool in_last_view = t.x >= last.x && t.x < last.x + dim_x &&
                                       t.y >= last.y && t.y < last.y + dim_y;
             if (!in_last_view && !border.find(t))

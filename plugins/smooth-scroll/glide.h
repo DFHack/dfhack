@@ -1,6 +1,6 @@
 #pragma once
 
-// The scrolling logic of smooth-scroll, apart from DF so it can be tested.
+// The scrolling logic of smooth-scroll. It never touches the game, so it can be tested without it.
 //
 // The idea: DF can only put its camera (window_x and window_y) on a whole tile, so by itself the
 // map jumps from tile to tile. This plugin lets the camera go ahead and draws the map a little
@@ -30,8 +30,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
-#include <utility>
 #include <vector>
+
+#include "df/coord2d.h"
 
 namespace smooth_scroll {
 
@@ -82,11 +83,6 @@ template <class Visit> void each_tile_around(int32_t dim_x, int32_t dim_y, Visit
 // This struct only keeps track of which tile is in which cell. The caller has the pictures, in
 // arrays with one element for each cell, stored column by column as DF does.
 struct border_tiles {
-    // The column and row of a tile on the map, or of a cell.
-    struct position {
-        int32_t x, y;
-        bool operator==(const position &) const = default;
-    };
     // A tile to copy from the view to the border, as the index in each.
     struct tile_copy {
         size_t in_view, in_border;
@@ -95,7 +91,7 @@ struct border_tiles {
     int32_t view_dim_x = 0, view_dim_y = 0;
     int32_t cell_columns = 0, cell_rows = 0;
     // For each cell, the tile whose picture it keeps now, if any. Use index_of to look up a cell.
-    std::vector<std::optional<position>> tile_in_cell;
+    std::vector<std::optional<df::coord2d>> tile_in_cell;
     std::vector<tile_copy> tiles_to_copy; // for the last camera move
 
     // Empties the border and makes it fit a view of this many columns and rows. Emptying matters
@@ -112,31 +108,31 @@ struct border_tiles {
     }
 
     // The cell that this tile goes in. The tile may be left of the map or above it.
-    position cell_of(position tile) const {
-        return {(tile.x % cell_columns + cell_columns) % cell_columns,
-                (tile.y % cell_rows + cell_rows) % cell_rows};
+    df::coord2d cell_of(df::coord2d tile) const {
+        return df::coord2d((tile.x % cell_columns + cell_columns) % cell_columns,
+                           (tile.y % cell_rows + cell_rows) % cell_rows);
     }
 
     // The index of a cell in tile_in_cell and in the caller's arrays.
-    size_t index_of(position cell) const { return size_t(cell.x * cell_rows + cell.y); }
+    size_t index_of(df::coord2d cell) const { return size_t(cell.x * cell_rows + cell.y); }
 
     // The cell that keeps this tile's picture, if the tile is in the border.
-    std::optional<position> find(position tile) const {
-        const position cell = cell_of(tile);
+    std::optional<df::coord2d> find(df::coord2d tile) const {
+        const df::coord2d cell = cell_of(tile);
         if (tile_in_cell[index_of(cell)] != tile)
             return std::nullopt;
         return cell;
     }
 
     // Puts a tile in the border, and returns the index of the cell to put its picture in.
-    size_t add(position tile) {
+    size_t add(df::coord2d tile) {
         const size_t index = index_of(cell_of(tile));
         tile_in_cell[index] = tile;
         return index;
     }
 
     // Whether a map tile is in the view that has this top left tile.
-    bool in_view(position view, position tile) const {
+    bool in_view(df::coord2d view, df::coord2d tile) const {
         return tile.x >= view.x && tile.x < view.x + view_dim_x &&
                tile.y >= view.y && tile.y < view.y + view_dim_y;
     }
@@ -144,10 +140,10 @@ struct border_tiles {
     // The camera moved: the top left tile of the view was old_view and is now new_view. Puts in
     // the border the tiles around the new view that were in the old view, and returns what the
     // caller must copy for that.
-    const std::vector<tile_copy> &camera_moved(position old_view, position new_view) {
+    const std::vector<tile_copy> &camera_moved(df::coord2d old_view, df::coord2d new_view) {
         tiles_to_copy.clear();
         each_tile_around(view_dim_x, view_dim_y, [&](int32_t x, int32_t y) {
-            const position tile = {new_view.x + x, new_view.y + y};
+            const df::coord2d tile = new_view + df::coord2d(x, y);
             if (!in_view(old_view, tile))
                 return;
             const int32_t index = (tile.x - old_view.x) * view_dim_y + tile.y - old_view.y;
@@ -312,7 +308,7 @@ struct drawn_map {
     border_tiles border;
 
     // The lag in pixels: how far from its normal place on screen the map must be drawn.
-    std::pair<int32_t, int32_t> shift_px(int32_t viewport_zoom_factor) const {
+    DFHack::Coord2d<int32_t> shift_px(int32_t viewport_zoom_factor) const {
         const auto px = [viewport_zoom_factor](float lag) {
             return int32_t(std::lround(lag * float(viewport_zoom_factor) / 4));
         };
@@ -323,15 +319,14 @@ struct drawn_map {
     void jump_to_camera() { lag_x.tiles = lag_y.tiles = 0; }
 
     // Calls visit(x, y) for each tile next to the view that shows while the map is drawn shifted by
-    // (shift_x, shift_y) pixels: those on the left if it is shifted right, and so on. They are
-    // counted from the view's top left tile. If the shift is a whole tile, some of them are just
-    // off the screen.
+    // this many pixels: those on the left if it is shifted right, and so on. They are counted from
+    // the view's top left tile. If the shift is a whole tile, some of them are just off the screen.
     template <class Visit>
-    void each_uncovered_tile(int32_t shift_x, int32_t shift_y, Visit visit) const {
+    void each_uncovered_tile(DFHack::Coord2d<int32_t> shift, Visit visit) const {
         const int32_t dim_x = border.view_dim_x, dim_y = border.view_dim_y;
         each_tile_around(dim_x, dim_y, [&](int32_t x, int32_t y) {
-            const bool hidden = (x < 0 && shift_x <= 0) || (x == dim_x && shift_x >= 0) ||
-                                (y < 0 && shift_y <= 0) || (y == dim_y && shift_y >= 0);
+            const bool hidden = (x < 0 && shift.x <= 0) || (x == dim_x && shift.x >= 0) ||
+                                (y < 0 && shift.y <= 0) || (y == dim_y && shift.y >= 0);
             if (!hidden)
                 visit(x, y);
         });
@@ -345,13 +340,11 @@ struct drawn_map {
     // (10, 10) to (11, 11) with a view of 20 by 20. Column 10 and row 10 still show at the left and
     // the top of the screen, down to tile (10, 30) and across to tile (30, 10). The last view ended
     // at column 29 and row 29, so it had neither of those two.
-    std::vector<border_tiles::position> unknown_tiles(int32_t viewport_zoom_factor,
-                                                      border_tiles::position last,
-                                                      border_tiles::position camera) const {
-        std::vector<border_tiles::position> unknown;
-        const auto [shift_x, shift_y] = shift_px(viewport_zoom_factor);
-        each_uncovered_tile(shift_x, shift_y, [&](int32_t x, int32_t y) {
-            const border_tiles::position tile = {camera.x + x, camera.y + y};
+    std::vector<df::coord2d> unknown_tiles(int32_t viewport_zoom_factor, df::coord2d last,
+                                           df::coord2d camera) const {
+        std::vector<df::coord2d> unknown;
+        each_uncovered_tile(shift_px(viewport_zoom_factor), [&](int32_t x, int32_t y) {
+            const df::coord2d tile = camera + df::coord2d(x, y);
             if (!border.in_view(last, tile) && !border.find(tile))
                 unknown.push_back(tile);
         });

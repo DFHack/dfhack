@@ -39,9 +39,7 @@
 #include <set>
 #include <string>
 #include <thread>
-#include <tuple>
 #include <type_traits>
-#include <utility>
 #include <vector>
 
 #include "Core.h"
@@ -55,6 +53,7 @@
 #include <SDL_events.h>
 #include <SDL_render.h>
 
+#include "df/coord2d.h"
 #include "df/d_init.h"
 #include "df/enabler.h"
 #include "df/game_mode.h"
@@ -176,7 +175,7 @@ struct latest_fill {
 } fill;
 // The origin as DF set it, while the shifted one is kept for update_all's draws over the map.
 bool origin_kept = false;
-int32_t kept_x = 0, kept_y = 0;
+DFHack::Coord2d<int32_t> kept_origin;
 decltype(&SDL_RenderSetClipRect) set_clip_rect = nullptr;
 
 // GetTickCount, behind Core's getTickCount on Windows, moves in 15.6 ms steps: too coarse
@@ -207,17 +206,17 @@ const df::graphic_viewportst *drawn_vp(size_t s) {
     return vp;
 }
 
-// Shifts what is drawn from the origin by (shift_x, shift_y) pixels. The map can start a few pixels
-// below the top of the window: nothing is drawn in that strip, so that it stays black. Call with
-// mtx held.
-void shift_origin(df::renderer_2d_base *r, int32_t shift_x, int32_t shift_y) {
-    kept_x = r->origin_x;
-    kept_y = r->origin_y;
+// Shifts what is drawn from the origin by this many pixels. The map can start a few pixels below
+// the top of the window: nothing is drawn in that strip, so that it stays black. Call with mtx
+// held.
+void shift_origin(df::renderer_2d_base *r, DFHack::Coord2d<int32_t> shift) {
+    kept_origin = {r->origin_x, r->origin_y};
     origin_kept = true;
-    r->origin_x += shift_x;
-    r->origin_y += shift_y;
+    r->origin_x += shift.x;
+    r->origin_y += shift.y;
     // Direct3D 9 does not take an area that goes past the window, as the map's last tiles do.
-    const SDL_Rect area = {kept_x, kept_y, r->cur_w - kept_x, r->cur_h - kept_y};
+    const SDL_Rect area = {kept_origin.x, kept_origin.y, r->cur_w - kept_origin.x,
+                           r->cur_h - kept_origin.y};
     if (set_clip_rect)
         set_clip_rect(static_cast<SDL_Renderer *>(r->sdl_renderer), &area);
 }
@@ -228,8 +227,8 @@ void restore_origin(df::renderer_2d_base *r) {
         return;
     if (set_clip_rect)
         set_clip_rect(static_cast<SDL_Renderer *>(r->sdl_renderer), nullptr);
-    r->origin_x = kept_x;
-    r->origin_y = kept_y;
+    r->origin_x = kept_origin.x;
+    r->origin_y = kept_origin.y;
     origin_kept = false;
 }
 
@@ -242,10 +241,10 @@ int slot_of(const df::graphic_viewportst *vp) {
 
 // How far the map is drawn from its place now, in pixels. DF applies a zoom or resize after the
 // fill: until the next fill the map is drawn as is. Call with mtx held.
-std::pair<int32_t, int32_t> shift_now(int32_t viewport_zoom_factor) {
+DFHack::Coord2d<int32_t> shift_now(int32_t viewport_zoom_factor) {
     return fill.same_size(viewport_zoom_factor, gps->main_viewport)
                ? map.shift_px(viewport_zoom_factor)
-               : std::make_pair(0, 0);
+               : DFHack::Coord2d<int32_t>(0, 0);
 }
 
 // Runs on the simulation thread just before fort mode fills the viewport arrays. DF draws
@@ -292,10 +291,10 @@ void before_fill() {
 template <class DfFill> void fill_outside_view(int32_t x, int32_t y, DfFill df_fill) {
     const int32_t camera_x = *window_x, camera_y = *window_y;
     const auto update = game->minimap.update, mustmake = game->minimap.mustmake;
-    std::array<std::pair<int32_t, int32_t>, slots> dims;
+    std::array<df::coord2d, slots> dims;
     for (size_t s = 0; s < slots; ++s)
         if (auto *vp = vp_in(s)) {
-            dims[s] = {vp->dim_x, vp->dim_y};
+            dims[s] = df::coord2d(vp->dim_x, vp->dim_y);
             vp->dim_x = vp->dim_y = 3;
         }
     *window_x = x - 1;
@@ -306,13 +305,15 @@ template <class DfFill> void fill_outside_view(int32_t x, int32_t y, DfFill df_f
 
     {
         std::lock_guard<std::mutex> lock(mtx);
-        const size_t middle = 4, cell = map.border.add({x, y});
+        const size_t middle = 4, cell = map.border.add(df::coord2d(x, y));
         for (size_t s = 0; s < slots; ++s)
             border_viewports[s].copy_filled(drawn_vp(s), middle, cell);
     }
     for (size_t s = 0; s < slots; ++s)
-        if (auto *vp = vp_in(s))
-            std::tie(vp->dim_x, vp->dim_y) = dims[s];
+        if (auto *vp = vp_in(s)) {
+            vp->dim_x = dims[s].x;
+            vp->dim_y = dims[s].y;
+        }
     *window_x = camera_x;
     *window_y = camera_y;
     game->minimap.update = update;
@@ -323,13 +324,13 @@ template <class DfFill> void fill_outside_view(int32_t x, int32_t y, DfFill df_f
 // but that were never in the view. Also once the keys are up: a corner can come into view in
 // the last bit of the glide.
 template <class DfFill> void fill_corners(DfFill df_fill) {
-    std::vector<smooth_scroll::border_tiles::position> corners;
+    std::vector<df::coord2d> corners;
     {
         std::lock_guard<std::mutex> lock(mtx);
         if (!gps->main_viewport || !fill.same_size(fill.viewport_zoom_factor, gps->main_viewport))
             return;
-        corners = map.unknown_tiles(fill.viewport_zoom_factor, {fill.x, fill.y},
-                                    {*window_x, *window_y});
+        corners = map.unknown_tiles(fill.viewport_zoom_factor, df::coord2d(fill.x, fill.y),
+                                    df::coord2d(*window_x, *window_y));
     }
     for (const auto &tile : corners)
         fill_outside_view(tile.x, tile.y, df_fill);
@@ -356,7 +357,8 @@ void after_fill() {
         for (auto &b : border_viewports)
             b.resize(map.border.cell_columns, map.border.cell_rows);
     } else if (moved && scrolled) {
-        const auto &tiles = map.border.camera_moved({fill.x, fill.y}, {x, y});
+        const auto &tiles =
+            map.border.camera_moved(df::coord2d(fill.x, fill.y), df::coord2d(x, y));
         for (size_t s = 0; s < slots; ++s) // _old of a viewport not drawn holds some other view
             border_viewports[s].copy_shown(fill.drawn[s] ? drawn_vp(s) : nullptr, tiles);
     } else if (moved) {
@@ -393,14 +395,14 @@ public:
             return;
         std::lock_guard<std::mutex> lock(mtx);
         const int32_t viewport_zoom_factor = gps->viewport_zoom_factor;
-        const auto [sx, sy] = shift_now(viewport_zoom_factor);
+        const auto shift = shift_now(viewport_zoom_factor);
         const int32_t width = tile_start_px(viewport_zoom_factor, main->dim_x);
         const int32_t height = tile_start_px(viewport_zoom_factor, main->dim_y);
         // Kept over the arrays: a negative place means no mouse.
-        if (sx)
-            to_x = std::clamp(x - sx, 0, std::max(width - 1, x));
-        if (sy)
-            to_y = std::clamp(y - sy, 0, std::max(height - 1, y));
+        if (shift.x)
+            to_x = std::clamp(x - shift.x, 0, std::max(width - 1, x));
+        if (shift.y)
+            to_y = std::clamp(y - shift.y, 0, std::max(height - 1, y));
         gps->precise_mouse_x = to_x;
         gps->precise_mouse_y = to_y;
     }
@@ -524,25 +526,25 @@ struct renderer_hook : df::renderer_2d_base {
         if (slot < 0)
             return INTERPOSE_NEXT(update_full_viewport)(vp);
 
-        const auto [sx, sy] = shift_now(viewport_zoom_factor);
-        if (sx == 0 && sy == 0)
+        const auto shift = shift_now(viewport_zoom_factor);
+        if (shift.x == 0 && shift.y == 0)
             return INTERPOSE_NEXT(update_full_viewport)(vp);
 
-        shift_origin(this, sx, sy);
+        shift_origin(this, shift);
         INTERPOSE_NEXT(update_full_viewport)(vp);
         auto &border_vp = border_viewports[size_t(slot)].vp;
         const auto tile_px = [this](int32_t n) { return tile_start_px(viewport_zoom_factor, n); };
-        map.each_uncovered_tile(sx, sy, [&, sx = sx, sy = sy](int32_t x, int32_t y) {
-            const auto cell = map.border.find({fill.x + x, fill.y + y});
+        map.each_uncovered_tile(shift, [&](int32_t x, int32_t y) {
+            const auto cell = map.border.find(df::coord2d(fill.x + x, fill.y + y));
             if (!cell)
                 return;
             // update_viewport_tile draws tile n at origin + tile_px(n).
-            origin_x = kept_x + sx + tile_px(x) - tile_px(cell->x);
-            origin_y = kept_y + sy + tile_px(y) - tile_px(cell->y);
+            origin_x = kept_origin.x + shift.x + tile_px(x) - tile_px(cell->x);
+            origin_y = kept_origin.y + shift.y + tile_px(y) - tile_px(cell->y);
             update_viewport_tile(&border_vp, cell->x, cell->y);
         });
-        origin_x = kept_x + sx;
-        origin_y = kept_y + sy;
+        origin_x = kept_origin.x + shift.x;
+        origin_y = kept_origin.y + shift.y;
         // DF draws the main viewport after the lower ones, then the world map if shown.
         const auto *map_port = gps->main_map_port;
         if (slot != 0 || (map_port && map_port->flag.bits.active))

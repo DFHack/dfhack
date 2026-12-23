@@ -43,7 +43,7 @@ struct view {
     }
     // As the plugin does, before the tiles that left the view are copied.
     void fill_corners(int32_t from_x, int32_t from_y) {
-        const auto unknown = g.unknown_tiles(zoom, {from_x, from_y}, {x, y});
+        const auto unknown = g.unknown_tiles(zoom, df::coord2d(from_x, from_y), df::coord2d(x, y));
         assert(unknown.size() <= 2);
         for (const auto &t : unknown)
             border[g.border.add(t)] = number(t.x, t.y);
@@ -53,14 +53,15 @@ struct view {
         std::vector<int32_t> shown(size_t(dim_x * dim_y));
         for (int32_t i = 0; i < dim_x * dim_y; ++i)
             shown[size_t(i)] = number(from_x + i / dim_y, from_y + i % dim_y);
-        for (const auto &copy : g.border.camera_moved({from_x, from_y}, {x, y}))
+        const df::coord2d from(from_x, from_y), to(x, y);
+        for (const auto &copy : g.border.camera_moved(from, to))
             border.at(copy.in_border) = shown.at(copy.in_view);
     }
 
     // Checks that the map covers the screen: every pixel drawn once, and each uncovered tile with
     // the right picture.
     void check_cover() {
-        const auto [sx, sy] = g.shift_px(zoom);
+        const auto shift = g.shift_px(zoom);
         const int32_t t = tile_start_px(zoom, 1);
         const int32_t w = tile_start_px(zoom, dim_x), h = tile_start_px(zoom, dim_y);
         std::vector<uint8_t> drawn(size_t(w * h), 0);
@@ -72,14 +73,14 @@ struct view {
         };
         for (int32_t i = 0; i < dim_x; ++i)
             for (int32_t j = 0; j < dim_y; ++j) {
-                const int32_t px = sx + tile_start_px(zoom, i), py = sy + tile_start_px(zoom, j);
+                const int32_t px = shift.x + tile_start_px(zoom, i);
+                const int32_t py = shift.y + tile_start_px(zoom, j);
                 if (px > -t && px < w && py > -t && py < h)
                     mark(px, py);
             }
-        const int32_t shift_x = sx, shift_y = sy;
-        g.each_uncovered_tile(sx, sy, [&](int32_t tx, int32_t ty) {
-            mark(shift_x + tile_start_px(zoom, tx), shift_y + tile_start_px(zoom, ty));
-            const auto cell = g.border.find({x + tx, y + ty});
+        g.each_uncovered_tile(shift, [&](int32_t tx, int32_t ty) {
+            mark(shift.x + tile_start_px(zoom, tx), shift.y + tile_start_px(zoom, ty));
+            const auto cell = g.border.find(df::coord2d(x + tx, y + ty));
             assert(cell && border[g.border.index_of(*cell)] == number(x + tx, y + ty));
         });
         for (const auto d : drawn)
@@ -217,7 +218,7 @@ void test_border_after_any_move() {
                 const auto in = [&](int32_t vx, int32_t vy) {
                     return tx >= vx && tx < vx + dim_x && ty >= vy && ty < vy + dim_y;
                 };
-                const auto cell = s.g.border.find({tx, ty});
+                const auto cell = s.g.border.find(df::coord2d(tx, ty));
                 assert(cell || in(s.x, s.y) || !in(from_x, from_y));
                 if (cell)
                     assert(s.border[s.g.border.index_of(*cell)] == view::number(tx, ty));

@@ -58,7 +58,7 @@ inline int32_t tile_start_px(int32_t viewport_zoom_factor, int32_t n) {
 
 // Calls visit(x, y) for each tile right next to a view of dim_x by dim_y tiles, corners included,
 // counted from the view's top left tile.
-template <class Visit> void each_tile_around(int32_t dim_x, int32_t dim_y, Visit visit) {
+template <class Visit> void each_tile_around_view(int32_t dim_x, int32_t dim_y, Visit visit) {
     for (int32_t x = -1; x <= dim_x; ++x) {
         visit(x, -1);
         visit(x, dim_y);
@@ -142,7 +142,7 @@ struct border_tiles {
     // caller must copy for that.
     const std::vector<tile_copy> &camera_moved(df::coord2d old_view, df::coord2d new_view) {
         tiles_to_copy.clear();
-        each_tile_around(view_dim_x, view_dim_y, [&](int32_t x, int32_t y) {
+        each_tile_around_view(view_dim_x, view_dim_y, [&](int32_t x, int32_t y) {
             const df::coord2d tile = new_view + df::coord2d(x, y);
             if (!in_view(old_view, tile))
                 return;
@@ -324,7 +324,7 @@ struct drawn_map {
     template <class Visit>
     void each_uncovered_tile(DFHack::Coord2d<int32_t> shift, Visit visit) const {
         const int32_t dim_x = border.view_dim_x, dim_y = border.view_dim_y;
-        each_tile_around(dim_x, dim_y, [&](int32_t x, int32_t y) {
+        each_tile_around_view(dim_x, dim_y, [&](int32_t x, int32_t y) {
             const bool hidden = (x < 0 && shift.x <= 0) || (x == dim_x && shift.x >= 0) ||
                                 (y < 0 && shift.y <= 0) || (y == dim_y && shift.y >= 0);
             if (!hidden)

@@ -159,6 +159,7 @@ uint32_t frame_ms = 0; // when the map last moved on
 std::array<border_viewport, slots> border_viewports;
 bool scrolled = false; // a held key moved the map for the fill under way
 df::coord2d camera_before_fill; // where the camera was when that fill began, after any scroll
+int32_t z_before_fill = 0;      // and its level
 // DF's latest fill of the viewport arrays.
 struct latest_fill {
     bool valid = false;
@@ -282,6 +283,7 @@ void before_fill() {
     else
         map.lag_y.catch_up(ms);
     camera_before_fill = camera_now();
+    z_before_fill = *window_z;
     if (minimap.next_frame(camera_before_fill != camera, scrolled, now)) {
         game->minimap.update = 1;
         game->minimap.mustmake = 1;
@@ -348,6 +350,7 @@ void after_fill() {
     std::lock_guard<std::mutex> lock(mtx);
     const uint32_t now = now_ms();
     const df::coord2d camera = camera_now();
+    const bool moved_during_fill = camera != camera_before_fill || *window_z != z_before_fill;
     // The _old arrays hold the previous fill only if DF swapped once since then.
     const bool same_view = fill.on_level(*window_z) &&
                            fill.same_size(r->viewport_zoom_factor, main) &&
@@ -357,8 +360,8 @@ void after_fill() {
         map.border.reset(main->dim_x, main->dim_y);
         for (auto &b : border_viewports)
             b.resize(map.border.capacity());
-    } else if (camera != camera_before_fill) {
-        // Something moved the camera during the fill, so the lag and the border are for another
+    } else if (moved_during_fill) {
+        // Something else moved the camera during the fill, so the lag and the border are for another
         // place. Without a lag the border does not show.
         map.jump_to_camera();
     } else if (scrolled && camera != fill.camera) {
@@ -372,7 +375,7 @@ void after_fill() {
     }
     for (size_t s = 0; s < slots; ++s)
         fill.drawn[s] = drawn_vp(s) != nullptr;
-    fill.valid = true;
+    fill.valid = !moved_during_fill; // DF may have filled the arrays before or after that move
     fill.camera = camera;
     fill.z = *window_z;
     fill.viewport_zoom_factor = r->viewport_zoom_factor;

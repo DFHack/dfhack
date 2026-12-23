@@ -78,7 +78,11 @@ template <class Visit> void each_tile_around_view(int32_t dim_x, int32_t dim_y, 
 // Say tile (10, 15) gets index 7. Its picture stays at 7 until the tile is no longer next to the
 // view; then 7 is free for another tile. So a camera move copies only the new tiles' pictures.
 struct border_tiles {
-    // A tile to copy from the view to the border, as the index in each.
+    // A tile to copy from the view to the border. The pictures are in one-dimensional arrays, so a
+    // single index says where a tile is:
+    //   view_index    in DF's arrays: column by column, each from top to bottom. In a view of 20 by
+    //                 20 tiles, the tile at x 2 and y 3 is at 2 * 20 + 3 = 43.
+    //   border_index  in the caller's arrays: these have no order, see above.
     struct tile_copy {
         size_t view_index, border_index;
     };
@@ -155,7 +159,6 @@ struct border_tiles {
             const df::coord2d tile = new_view + df::coord2d(x, y);
             if (!in_view(old_view, tile))
                 return;
-            // DF keeps the view column by column, each from top to bottom.
             const int32_t index = (tile.x - old_view.x) * view_dim_y + tile.y - old_view.y;
             tiles_to_copy.push_back({size_t(index), add(tile)});
         });

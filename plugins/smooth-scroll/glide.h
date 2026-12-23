@@ -78,7 +78,7 @@ template <class Picture> struct border_tiles {
     };
 
     int32_t view_dim_x = 0, view_dim_y = 0;
-    std::unordered_map<df::coord2d, Picture, tile_hash> pictures; // by map tile
+    std::unordered_map<df::coord2d, Picture, tile_hash> pictures;
 
     // Empties the border, for a view of this many columns and rows. Emptying matters when the level
     // changes: the same x and y is then another tile, and the old picture must not be used.

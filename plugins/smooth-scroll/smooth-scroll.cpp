@@ -7,8 +7,9 @@
 //
 // DF fills the per-tile arrays of each viewport for exactly the tiles on screen, so a shifted map
 // leaves a strip with no data. DF keeps the arrays it showed last as the _old twins of the ones
-// it fills; when a held key moves the camera, this plugin copies the tiles that leave the view from
-// the _old arrays into its own (the border), and DF's own tile draw draws the strip from those.
+// it fills. When a held key moves the camera, this plugin takes a picture of each tile that leaves
+// the view from the _old arrays. These pictures are the border, and DF's own tile draw draws the
+// strip from them.
 // A diagonal scroll also shows a corner tile that never was in the view: DF fills that one when
 // this plugin runs its fill once more with the camera there.
 //
@@ -107,56 +108,50 @@ constexpr size_t slots = 1 + std::tuple_size<decltype(df::graphic::lower_viewpor
     X(screentexpos_upleft_creature) X(screentexpos_up_creature)                                \
     X(screentexpos_upright_creature) X(screentexpos_designation) X(screentexpos_interface)
 
-// The pictures of the border's tiles for one viewport; map.border says at which index each is.
-// To DF this is a view of one row, so the tile at index 17 is in column 17.
-struct border_viewport {
-    df::graphic_viewportst vp;
-#define DECLARE(name)                                                                          \
-    std::vector<std::remove_pointer_t<decltype(df::graphic_viewportst::name)>> name;
+// One map tile in one viewport: its value in each of those arrays.
+struct viewport_tile {
+#define DECLARE(name) std::remove_pointer_t<decltype(df::graphic_viewportst::name)> name{};
     TILE_ARRAYS(DECLARE)
 #undef DECLARE
-
-    // Makes room for this many tiles. What they hold does not matter: map.border says which count.
-    void resize(size_t tiles) {
-        if (screentexpos_background.size() == tiles)
-            return;
-        vp.dim_x = int32_t(tiles);
-        vp.dim_y = 1;
-#define RESIZE(name)                                                                           \
-    name.assign(tiles, {});                                                                    \
-    vp.name = name.data();
-        TILE_ARRAYS(RESIZE)
-#undef RESIZE
-    }
-
-    // Copies one tile that left the view from the arrays DF showed before its latest fill. If DF
-    // did not draw this viewport then, or does not now (src is null), it is left empty.
-    void copy_shown(const df::graphic_viewportst *src, size_t view_index, size_t border_index) {
-        if (src)
-            vp.flag = src->flag;
-#define COPY(name) vp.name[border_index] = src ? src->name##_old[view_index] : 0;
-        TILE_ARRAYS(COPY)
-#undef COPY
-    }
-
-    // Copies one tile from the arrays DF just filled; null as above.
-    void copy_filled(const df::graphic_viewportst *src, size_t view_index, size_t border_index) {
-#define COPY(name) vp.name[border_index] = src ? src->name[view_index] : 0;
-        TILE_ARRAYS(COPY)
-#undef COPY
-    }
 };
+// What a map tile looks like in each viewport; all 0 for a viewport that DF does not draw.
+using tile_picture = std::array<viewport_tile, slots>;
+
+// A tile from the arrays that DF just filled.
+viewport_tile filled_tile(const df::graphic_viewportst *vp, size_t view_index) {
+    viewport_tile tile;
+#define COPY(name) tile.name = vp->name[view_index];
+    TILE_ARRAYS(COPY)
+#undef COPY
+    return tile;
+}
+
+// A tile from the arrays that DF showed before its latest fill.
+viewport_tile shown_tile(const df::graphic_viewportst *vp, size_t view_index) {
+    viewport_tile tile;
+#define COPY(name) tile.name = vp->name##_old[view_index];
+    TILE_ARRAYS(COPY)
+#undef COPY
+    return tile;
+}
+
+// Makes vp a view of only this tile.
+void show_tile(viewport_tile &tile, df::graphic_viewportst &vp) {
+    vp.dim_x = vp.dim_y = 1;
+#define POINT(name) vp.name = &tile.name;
+    TILE_ARRAYS(POINT)
+#undef POINT
+}
 
 // DF already keeps the array fill (simulation thread) and the draw (render thread) apart;
 // the mutex makes that certain for this state.
 std::mutex mtx;
-smooth_scroll::drawn_map map;
+smooth_scroll::drawn_map<tile_picture> map;
 smooth_scroll::minimap_redraw minimap;
 std::mutex key_mtx; // for held: a key event can come in while the feed hook runs
 smooth_scroll::held_keys held;
 float speed = smooth_scroll::default_speed; // tiles per second
 uint32_t frame_ms = 0; // when the map last moved on
-std::array<border_viewport, slots> border_viewports;
 bool scrolled = false; // a held key moved the map for the fill under way
 df::coord2d camera_before_fill; // where the camera was when that fill began, after any scroll
 int32_t z_before_fill = 0;      // and its level
@@ -310,9 +305,11 @@ template <class DfFill> void fill_outside_view(int32_t x, int32_t y, DfFill df_f
 
     {
         std::lock_guard<std::mutex> lock(mtx);
-        const size_t middle = 4, border_index = map.border.add(df::coord2d(x, y));
+        const size_t middle = 4;
+        auto &picture = map.border.pictures[df::coord2d(x, y)];
         for (size_t s = 0; s < slots; ++s)
-            border_viewports[s].copy_filled(drawn_vp(s), middle, border_index);
+            if (const auto *vp = drawn_vp(s))
+                picture[s] = filled_tile(vp, middle);
     }
     for (size_t s = 0; s < slots; ++s)
         if (auto *vp = vp_in(s)) {
@@ -358,19 +355,17 @@ void after_fill() {
     if (!same_view) {
         map.jump_to_camera();
         map.border.reset(main->dim_x, main->dim_y);
-        for (auto &b : border_viewports)
-            b.resize(map.border.capacity());
     } else if (moved_during_fill) {
         // Something else moved the camera during the fill, so the lag and the border are for another
         // place. Without a lag the border does not show.
         map.jump_to_camera();
     } else if (scrolled && camera != fill.camera) {
-        std::array<const df::graphic_viewportst *, slots> shown;
-        for (size_t s = 0; s < slots; ++s) // _old of a viewport not drawn holds some other view
-            shown[s] = fill.drawn[s] ? drawn_vp(s) : nullptr;
-        map.border.camera_moved(fill.camera, camera, [&](size_t view_index, size_t border_index) {
+        map.border.camera_moved(fill.camera, camera, [](size_t view_index) {
+            tile_picture picture;
             for (size_t s = 0; s < slots; ++s)
-                border_viewports[s].copy_shown(shown[s], view_index, border_index);
+                if (fill.drawn[s] && drawn_vp(s)) // else its _old arrays hold some other view
+                    picture[s] = shown_tile(drawn_vp(s), view_index);
+            return picture;
         });
     }
     for (size_t s = 0; s < slots; ++s)
@@ -539,17 +534,16 @@ struct renderer_hook : df::renderer_2d_base {
         shift_origin(this, shift);
         const int32_t shifted_x = origin_x, shifted_y = origin_y;
         INTERPOSE_NEXT(update_full_viewport)(vp);
-        auto &border_vp = border_viewports[size_t(slot)].vp;
-        const auto tile_px = [this](int32_t n) { return tile_start_px(viewport_zoom_factor, n); };
+        df::graphic_viewportst one_tile;
+        one_tile.flag = vp->flag; // whether DF shows water and magma depths as numbers
         map.each_uncovered_tile(shift, [&](int32_t x, int32_t y) {
-            const auto index = map.border.find(fill.camera + df::coord2d(x, y));
-            if (!index)
+            const auto found = map.border.pictures.find(fill.camera + df::coord2d(x, y));
+            if (found == map.border.pictures.end())
                 return;
-            // update_viewport_tile draws column n at origin_x + tile_px(n), and row 0 at origin_y.
-            const int32_t column = int32_t(*index);
-            origin_x = shifted_x + tile_px(x) - tile_px(column);
-            origin_y = shifted_y + tile_px(y);
-            update_viewport_tile(&border_vp, column, 0);
+            show_tile(found->second[size_t(slot)], one_tile);
+            origin_x = shifted_x + tile_start_px(viewport_zoom_factor, x);
+            origin_y = shifted_y + tile_start_px(viewport_zoom_factor, y);
+            update_viewport_tile(&one_tile, 0, 0);
         });
         origin_x = shifted_x;
         origin_y = shifted_y;

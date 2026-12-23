@@ -20,16 +20,12 @@ constexpr int32_t dim_x = 25, dim_y = 17;
 // The camera and the map as the plugin moves them, one call per frame. Each tile of the map has its
 // own number, so that a test can tell which one is drawn.
 struct view {
-    drawn_map g;
+    drawn_map<int32_t> g;
     int32_t x = 100, y = 100;
-    std::vector<int32_t> border; // the tiles in g.border
     int32_t zoom = 32;
     int corners_filled = 0;
 
-    view() {
-        g.border.reset(dim_x, dim_y);
-        border.assign(g.border.capacity(), -1);
-    }
+    view() { g.border.reset(dim_x, dim_y); }
     static int32_t number(int32_t tx, int32_t ty) { return (tx + 500) * 1000 + ty + 500; }
     float map_x() const { return float(x) - g.lag_x.tiles; }
     float map_y() const { return float(y) - g.lag_y.tiles; }
@@ -46,17 +42,15 @@ struct view {
         const auto unknown = g.unknown_tiles(zoom, df::coord2d(from_x, from_y), df::coord2d(x, y));
         assert(unknown.size() <= 2);
         for (const auto &t : unknown)
-            border[g.border.add(t)] = number(t.x, t.y);
+            g.border.pictures[t] = number(t.x, t.y);
         corners_filled += int(unknown.size());
     }
     void camera_moved(int32_t from_x, int32_t from_y) {
         std::vector<int32_t> shown(size_t(dim_x * dim_y));
         for (int32_t i = 0; i < dim_x * dim_y; ++i)
             shown[size_t(i)] = number(from_x + i / dim_y, from_y + i % dim_y);
-        const df::coord2d from(from_x, from_y), to(x, y);
-        g.border.camera_moved(from, to, [&](size_t view_index, size_t border_index) {
-            border.at(border_index) = shown.at(view_index);
-        });
+        g.border.camera_moved(df::coord2d(from_x, from_y), df::coord2d(x, y),
+                            [&](size_t view_index) { return shown.at(view_index); });
     }
 
     // Checks that the map covers the screen: every pixel drawn once, and each uncovered tile with
@@ -81,8 +75,7 @@ struct view {
             }
         g.each_uncovered_tile(shift, [&](int32_t tx, int32_t ty) {
             mark(shift.x + tile_start_px(zoom, tx), shift.y + tile_start_px(zoom, ty));
-            const auto index = g.border.find(df::coord2d(x + tx, y + ty));
-            assert(index && border.at(*index) == number(x + tx, y + ty));
+            assert(g.border.pictures.at(df::coord2d(x + tx, y + ty)) == number(x + tx, y + ty));
         });
         for (const auto d : drawn)
             assert(d);
@@ -213,46 +206,39 @@ void test_border_after_any_move() {
         const int32_t from_x = s.x, from_y = s.y, most = i % 10 ? 3 : 40;
         s.x = std::clamp(from_x + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
         s.y = std::clamp(from_y + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
-        if (i % 5 == 0) { // the most the border can hold: every tile around the new view
-            const df::coord2d camera(s.x, s.y);
-            s.g.border.remove_far_tiles(camera);
-            each_tile_around_view(dim_x, dim_y, [&](int32_t x, int32_t y) {
-                const df::coord2d t = camera + df::coord2d(x, y);
-                assert(s.g.border.find(t) || !s.g.border.free_indexes.empty());
-                s.border.at(s.g.border.add(t)) = view::number(t.x, t.y);
-            });
-            assert(s.g.border.free_indexes.empty());
-        }
         s.camera_moved(from_x, from_y);
+        for (const auto &[tile, picture] : s.g.border.pictures) // only tiles next to the view
+            assert(tile.x >= s.x - 1 && tile.x <= s.x + dim_x && tile.y >= s.y - 1 &&
+                   tile.y <= s.y + dim_y && !s.g.border.in_view(df::coord2d(s.x, s.y), tile));
         for (int32_t tx = s.x - 1; tx < s.x + dim_x + 1; ++tx)
             for (int32_t ty = s.y - 1; ty < s.y + dim_y + 1; ++ty) {
                 const auto in = [&](int32_t vx, int32_t vy) {
                     return tx >= vx && tx < vx + dim_x && ty >= vy && ty < vy + dim_y;
                 };
-                const auto index = s.g.border.find(df::coord2d(tx, ty));
-                assert(index || in(s.x, s.y) || !in(from_x, from_y));
-                if (index)
-                    assert(s.border.at(*index) == view::number(tx, ty));
+                const auto found = s.g.border.pictures.find(df::coord2d(tx, ty));
+                const bool known = found != s.g.border.pictures.end();
+                assert(known || in(s.x, s.y) || !in(from_x, from_y));
+                assert(!known || found->second == view::number(tx, ty));
             }
     }
 }
 
-// A border that is full has room for the corners of the next diagonal move, and none is left of a
-// border that is reset.
-void test_border_makes_room() {
+// Nothing is left of a border that is reset.
+void test_border_reset() {
     view s;
-    each_tile_around_view(dim_x, dim_y, [&](int32_t x, int32_t y) {
-        s.g.border.add(df::coord2d(s.x + x, s.y + y));
-    });
-    assert(s.g.border.free_indexes.empty());
-    s.g.lag_x.tiles = s.g.lag_y.tiles = 0.5f;
-    const auto corners = s.g.unknown_tiles(s.zoom, df::coord2d(s.x, s.y),
-                                           df::coord2d(s.x + 5, s.y + 5));
-    assert(!corners.empty() && s.g.border.free_indexes.size() >= corners.size());
-
+    s.frame(0.025f, 0, 20);
+    assert(!s.g.border.pictures.empty());
     s.g.border.reset(dim_x, dim_y);
-    assert(s.g.border.index_of_tile.empty());
-    assert(s.g.border.free_indexes.size() == s.g.border.capacity());
+    assert(s.g.border.pictures.empty());
+}
+
+// A lag of half a tile to the right draws the map half a tile to the right: 16 pixels at zoom 128.
+void test_shift() {
+    view s;
+    s.g.lag_x.tiles = 0.5f;
+    s.g.lag_y.tiles = -0.25f;
+    const auto normal = s.g.shift_px(128), closer = s.g.shift_px(192);
+    assert(normal.x == 16 && normal.y == -8 && closer.x == 24 && closer.y == -12);
 }
 
 // The minimap is redrawn at the first move, now and then during a scroll, and once at its end.
@@ -369,7 +355,8 @@ int main() {
     test_diagonal();
     test_zigzag();
     test_border_after_any_move();
-    test_border_makes_room();
+    test_border_reset();
+    test_shift();
     test_minimap();
     test_keys();
     return 0;

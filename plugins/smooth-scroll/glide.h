@@ -18,7 +18,7 @@
 //
 // In this file:
 //   tile_start_px   where a tile starts on screen
-//   border_tiles    which tiles are in the border, and what to copy there when the camera moves
+//   border_tiles    the pictures of the tiles in the border
 //   held_keys       in which directions the player is scrolling now
 //   map_lag         how far the map is behind the camera along x or y, and catching up
 //   drawn_map       the map as drawn on screen: its lag along x and y, and its border
@@ -29,8 +29,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <numeric>
-#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -71,72 +69,23 @@ template <class Visit> void each_tile_around_view(int32_t dim_x, int32_t dim_y, 
     }
 }
 
-// Which tiles are in the border, and where the picture of each is kept. The pictures themselves are
-// in the picture arrays: border_viewports in smooth-scroll.cpp, one set per viewport. A set has one
-// array for floors, one for items, one for creatures and so on. A tile has the same index in all.
-//
-// These arrays have no order: a new tile gets any free index, and index_of_tile remembers which.
-// Say tile (10, 15) gets index 7. Its picture stays at 7 until the tile is no longer next to the
-// view; then 7 is free for another tile. So a camera move copies only the new tiles' pictures.
-struct border_tiles {
-    // Tells index_of_tile how to hash a tile, as DFHack has no std::hash for a coord2d. Calling a
-    // coord2d gives its hash.
+// The border: which tiles are in it, and a picture of each. Picture is the type that holds what a
+// tile looked like: tile_picture in smooth-scroll.cpp, just a number in the unit test.
+template <class Picture> struct border_tiles {
+    // DFHack has no std::hash for a coord2d, but calling one gives its hash.
     struct tile_hash {
         size_t operator()(df::coord2d tile) const { return tile(); }
     };
 
     int32_t view_dim_x = 0, view_dim_y = 0;
-    // Every tile that is in the border now, with its index in the picture arrays.
-    std::unordered_map<df::coord2d, size_t, tile_hash> index_of_tile;
-    // The indexes in the picture arrays that no tile uses now. A new tile can get any of them, so
-    // they are added and taken at the end.
-    std::vector<size_t> free_indexes;
+    std::unordered_map<df::coord2d, Picture, tile_hash> pictures; // by map tile
 
-    // How many tiles fit in the border: all those around the view, with the four corners. That is
-    // enough, as the map is always less than a tile behind the camera.
-    size_t capacity() const { return size_t(2 * (view_dim_x + view_dim_y) + 4); }
-
-    // Empties the border and makes it fit a view of this many columns and rows. Emptying matters
-    // when the level changes: the same x and y is then another tile, and the old picture must not
-    // be used.
+    // Empties the border, for a view of this many columns and rows. Emptying matters when the level
+    // changes: the same x and y is then another tile, and the old picture must not be used.
     void reset(int32_t dim_x, int32_t dim_y) {
         view_dim_x = dim_x;
         view_dim_y = dim_y;
-        index_of_tile.clear();
-        free_indexes.resize(capacity());
-        std::iota(free_indexes.begin(), free_indexes.end(), size_t(0));
-    }
-
-    // The index of this tile's picture, if the tile is in the border.
-    std::optional<size_t> find(df::coord2d tile) const {
-        const auto found = index_of_tile.find(tile);
-        if (found == index_of_tile.end())
-            return std::nullopt;
-        return found->second;
-    }
-
-    // Puts a tile in the border, and returns the index to put its picture at. The tile must be next
-    // to the view, and remove_far_tiles must have run for that view, so that there is room.
-    size_t add(df::coord2d tile) {
-        const auto [entry, is_new] = index_of_tile.try_emplace(tile, 0);
-        if (is_new) {
-            entry->second = free_indexes.back();
-            free_indexes.pop_back();
-        }
-        return entry->second;
-    }
-
-    // Removes the tiles that are not next to the view that has this top left tile.
-    void remove_far_tiles(df::coord2d view) {
-        std::erase_if(index_of_tile, [&](const auto &entry) {
-            const df::coord2d tile = entry.first;
-            const bool next_to_view = !in_view(view, tile) &&
-                                      tile.x >= view.x - 1 && tile.x <= view.x + view_dim_x &&
-                                      tile.y >= view.y - 1 && tile.y <= view.y + view_dim_y;
-            if (!next_to_view)
-                free_indexes.push_back(entry.second);
-            return !next_to_view;
-        });
+        pictures.clear();
     }
 
     // Whether a map tile is in the view that has this top left tile.
@@ -145,22 +94,25 @@ struct border_tiles {
                tile.y >= view.y && tile.y < view.y + view_dim_y;
     }
 
-    // The camera moved: the top left tile of the view was old_view and is now new_view. Puts in
-    // the border the tiles around the new view that were in the old view, and calls
-    // copy(view_index, border_index) for each, to copy its picture. The pictures are in
-    // one-dimensional arrays, so a single index says where a tile is:
-    //   view_index    in DF's arrays: column by column, each from top to bottom. In a view of 20 by
-    //                 20 tiles, the tile at x 2 and y 3 is at 2 * 20 + 3 = 43.
-    //   border_index  in the picture arrays: these have no order, see above.
+    // The camera moved: the top left tile of the view was old_view and is now new_view. Removes the
+    // tiles that are not next to the new view, and adds those next to it that were in the old view.
+    // copy(view_index) must return the picture of the tile that was at that index in the old view.
+    // DF's arrays go column by column, each from top to bottom: in a view of 20 by 20 tiles, the
+    // tile at x 2 and y 3 is at 2 * 20 + 3 = 43.
     template <class Copy>
     void camera_moved(df::coord2d old_view, df::coord2d new_view, Copy copy) {
-        remove_far_tiles(new_view);
+        std::erase_if(pictures, [&](const auto &entry) {
+            const df::coord2d tile = entry.first;
+            return in_view(new_view, tile) ||
+                   tile.x < new_view.x - 1 || tile.x > new_view.x + view_dim_x ||
+                   tile.y < new_view.y - 1 || tile.y > new_view.y + view_dim_y;
+        });
         each_tile_around_view(view_dim_x, view_dim_y, [&](int32_t x, int32_t y) {
             const df::coord2d tile = new_view + df::coord2d(x, y);
             if (!in_view(old_view, tile))
                 return;
             const int32_t view_index = (tile.x - old_view.x) * view_dim_y + tile.y - old_view.y;
-            copy(size_t(view_index), add(tile));
+            pictures[tile] = copy(size_t(view_index));
         });
     }
 };
@@ -315,9 +267,9 @@ struct map_lag {
 
 // The map as it is drawn on screen: how far it lags behind the camera along x and y, and the border
 // that fills the edge of the screen which the lag uncovers.
-struct drawn_map {
+template <class Picture> struct drawn_map {
     map_lag lag_x, lag_y;
-    border_tiles border;
+    border_tiles<Picture> border;
 
     // The lag in pixels: how far from its normal place on screen the map must be drawn.
     DFHack::Coord2d<int32_t> shift_px(int32_t viewport_zoom_factor) const {
@@ -353,17 +305,15 @@ struct drawn_map {
     // the top of the screen, down to tile (10, 30) and across to tile (30, 10). The last view ended
     // at column 29 and row 29, so it had neither of those two.
     //
-    // The caller gets their pictures and adds them to the border; this makes room for them there.
+    // The caller gets their pictures and adds them to the border.
     std::vector<df::coord2d> unknown_tiles(int32_t viewport_zoom_factor, df::coord2d last,
-                                           df::coord2d camera) {
+                                           df::coord2d camera) const {
         std::vector<df::coord2d> unknown;
         each_uncovered_tile(shift_px(viewport_zoom_factor), [&](int32_t x, int32_t y) {
             const df::coord2d tile = camera + df::coord2d(x, y);
-            if (!border.in_view(last, tile) && !border.find(tile))
+            if (!border.in_view(last, tile) && !border.pictures.contains(tile))
                 unknown.push_back(tile);
         });
-        if (!unknown.empty())
-            border.remove_far_tiles(camera);
         return unknown;
     }
 };

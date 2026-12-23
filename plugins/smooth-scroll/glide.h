@@ -72,8 +72,8 @@ template <class Visit> void each_tile_around_view(int32_t dim_x, int32_t dim_y, 
 }
 
 // Which tiles are in the border, and where the picture of each is kept. The pictures themselves are
-// in the picture arrays: border_viewport in smooth-scroll.cpp. It has one array for floors, one for
-// items, one for creatures and so on, and a tile has the same index in all of them.
+// in the picture arrays: border_viewports in smooth-scroll.cpp, one set per viewport. A set has one
+// array for floors, one for items, one for creatures and so on. A tile has the same index in all.
 //
 // These arrays have no order: a new tile gets any free index, and index_of_tile remembers which.
 // Say tile (10, 15) gets index 7. Its picture stays at 7 until the tile is no longer next to the

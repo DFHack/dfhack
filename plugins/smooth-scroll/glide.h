@@ -72,9 +72,10 @@ template <class Visit> void each_tile_around_view(int32_t dim_x, int32_t dim_y, 
 }
 
 // Which tiles are in the border, and where the picture of each is kept. The pictures themselves are
-// in arrays that the caller has, with room for one picture per border tile.
+// in the picture arrays: border_viewport in smooth-scroll.cpp. It has one array for floors, one for
+// items, one for creatures and so on, and a tile has the same index in all of them.
 //
-// Those arrays have no order: a new tile gets any free index, and index_of_tile remembers which.
+// These arrays have no order: a new tile gets any free index, and index_of_tile remembers which.
 // Say tile (10, 15) gets index 7. Its picture stays at 7 until the tile is no longer next to the
 // view; then 7 is free for another tile. So a camera move copies only the new tiles' pictures.
 struct border_tiles {
@@ -85,9 +86,10 @@ struct border_tiles {
     };
 
     int32_t view_dim_x = 0, view_dim_y = 0;
-    // Every tile that is in the border now, with the index of its picture in the caller's arrays.
+    // Every tile that is in the border now, with its index in the picture arrays.
     std::unordered_map<df::coord2d, size_t, tile_hash> index_of_tile;
-    // The other indexes in those arrays: no tile uses them now, so a new tile can get one.
+    // The indexes in the picture arrays that no tile uses now. A new tile can get any of them, so
+    // they are added and taken at the end.
     std::vector<size_t> free_indexes;
 
     // How many tiles fit in the border: all those around the view, with the four corners. That is
@@ -149,7 +151,7 @@ struct border_tiles {
     // one-dimensional arrays, so a single index says where a tile is:
     //   view_index    in DF's arrays: column by column, each from top to bottom. In a view of 20 by
     //                 20 tiles, the tile at x 2 and y 3 is at 2 * 20 + 3 = 43.
-    //   border_index  in the caller's arrays: these have no order, see above.
+    //   border_index  in the picture arrays: these have no order, see above.
     template <class Copy>
     void camera_moved(df::coord2d old_view, df::coord2d new_view, Copy copy) {
         remove_far_tiles(new_view);

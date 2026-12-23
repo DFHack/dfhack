@@ -106,7 +106,8 @@ constexpr size_t slots = 1 + std::tuple_size<decltype(df::graphic::lower_viewpor
     X(screentexpos_upleft_creature) X(screentexpos_up_creature)                                \
     X(screentexpos_upright_creature) X(screentexpos_designation) X(screentexpos_interface)
 
-// The border's tiles for one viewport, laid out as map.border says.
+// The pictures of the border's tiles for one viewport; map.border says at which index each is.
+// To DF this is a view of one row, so the tile at index 17 is in column 17.
 struct border_viewport {
     df::graphic_viewportst vp;
 #define DECLARE(name)                                                                          \
@@ -115,13 +116,13 @@ struct border_viewport {
 #undef DECLARE
 
     // Makes room for this many tiles. What they hold does not matter: map.border says which count.
-    void resize(int32_t dim_x, int32_t dim_y) {
-        if (vp.dim_x == dim_x && vp.dim_y == dim_y && !screentexpos_background.empty())
+    void resize(size_t tiles) {
+        if (screentexpos_background.size() == tiles)
             return;
-        vp.dim_x = dim_x;
-        vp.dim_y = dim_y;
+        vp.dim_x = int32_t(tiles);
+        vp.dim_y = 1;
 #define RESIZE(name)                                                                           \
-    name.assign(size_t(dim_x) * size_t(dim_y), {});                                            \
+    name.assign(tiles, {});                                                                    \
     vp.name = name.data();
         TILE_ARRAYS(RESIZE)
 #undef RESIZE
@@ -159,6 +160,7 @@ float speed = smooth_scroll::default_speed; // tiles per second
 uint32_t frame_ms = 0; // when the map last moved on
 std::array<border_viewport, slots> border_viewports;
 bool scrolled = false; // a held key moved the map for the fill under way
+df::coord2d camera_before_fill; // where the camera was when that fill began, after any scroll
 // DF's latest fill of the viewport arrays.
 struct latest_fill {
     bool valid = false;
@@ -279,6 +281,7 @@ void before_fill() {
     if (scrolled && push_y)
         *window_y = map.lag_y.scroll(*window_y, v * float(push_y), ms, -(main->dim_y / 2),
                                      world->map.y_count - main->dim_y / 2 - 1);
+    camera_before_fill = df::coord2d(*window_x, *window_y);
     if (minimap.next_frame(*window_x != x || *window_y != y, scrolled, now)) {
         game->minimap.update = 1;
         game->minimap.mustmake = 1;
@@ -305,9 +308,9 @@ template <class DfFill> void fill_outside_view(int32_t x, int32_t y, DfFill df_f
 
     {
         std::lock_guard<std::mutex> lock(mtx);
-        const size_t middle = 4, cell = map.border.add(df::coord2d(x, y));
+        const size_t middle = 4, border_index = map.border.add(df::coord2d(x, y));
         for (size_t s = 0; s < slots; ++s)
-            border_viewports[s].copy_filled(drawn_vp(s), middle, cell);
+            border_viewports[s].copy_filled(drawn_vp(s), middle, border_index);
     }
     for (size_t s = 0; s < slots; ++s)
         if (auto *vp = vp_in(s)) {
@@ -355,14 +358,16 @@ void after_fill() {
         map.jump_to_camera();
         map.border.reset(main->dim_x, main->dim_y);
         for (auto &b : border_viewports)
-            b.resize(map.border.cell_columns, map.border.cell_rows);
+            b.resize(map.border.capacity());
+    } else if (df::coord2d(x, y) != camera_before_fill) {
+        // Something moved the camera during the fill, so the lag and the border are for another
+        // place. Without a lag the border does not show.
+        map.jump_to_camera();
     } else if (moved && scrolled) {
         const auto &tiles =
             map.border.camera_moved(df::coord2d(fill.x, fill.y), df::coord2d(x, y));
         for (size_t s = 0; s < slots; ++s) // _old of a viewport not drawn holds some other view
             border_viewports[s].copy_shown(fill.drawn[s] ? drawn_vp(s) : nullptr, tiles);
-    } else if (moved) {
-        map.jump_to_camera();
     }
     for (size_t s = 0; s < slots; ++s)
         fill.drawn[s] = drawn_vp(s) != nullptr;
@@ -535,13 +540,14 @@ struct renderer_hook : df::renderer_2d_base {
         auto &border_vp = border_viewports[size_t(slot)].vp;
         const auto tile_px = [this](int32_t n) { return tile_start_px(viewport_zoom_factor, n); };
         map.each_uncovered_tile(shift, [&](int32_t x, int32_t y) {
-            const auto cell = map.border.find(df::coord2d(fill.x + x, fill.y + y));
-            if (!cell)
+            const auto index = map.border.find(df::coord2d(fill.x + x, fill.y + y));
+            if (!index)
                 return;
-            // update_viewport_tile draws tile n at origin + tile_px(n).
-            origin_x = kept_origin.x + shift.x + tile_px(x) - tile_px(cell->x);
-            origin_y = kept_origin.y + shift.y + tile_px(y) - tile_px(cell->y);
-            update_viewport_tile(&border_vp, cell->x, cell->y);
+            // update_viewport_tile draws column n at origin_x + tile_px(n), and row 0 at origin_y.
+            const int32_t column = int32_t(*index);
+            origin_x = kept_origin.x + shift.x + tile_px(x) - tile_px(column);
+            origin_y = kept_origin.y + shift.y + tile_px(y);
+            update_viewport_tile(&border_vp, column, 0);
         });
         origin_x = kept_origin.x + shift.x;
         origin_y = kept_origin.y + shift.y;

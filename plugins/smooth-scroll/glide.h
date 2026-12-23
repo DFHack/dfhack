@@ -29,7 +29,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <numeric>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 #include "df/coord2d.h"
@@ -69,30 +71,27 @@ template <class Visit> void each_tile_around_view(int32_t dim_x, int32_t dim_y, 
     }
 }
 
-// Which tiles are in the border, and where the picture of each is kept.
-//   tile   a place on the map: tile (25, 40) is always the same spot in the fort
-//   cell   a place in memory that keeps the picture of one tile. There are only enough cells for
-//          the view and the border, so as the camera moves, a cell is used again for another tile
-//
-// Cells are in columns and rows, like tiles. A tile always goes in the cell at (x modulo
-// cell_columns, y modulo cell_rows). With 22 columns of cells, a tile in map column 25 goes in cell
-// column 3, and so does one in map column 47. Those two are too far apart to be in the border at
-// the same time. So when the camera moves, the pictures already in the border stay where they are,
-// and only new ones are copied.
-//
-// This struct only keeps track of which tile is in which cell. The caller has the pictures, in
-// arrays with one element for each cell, stored column by column as DF does.
+// Which tiles are in the border, and where the picture of each is kept. The caller has the
+// pictures, in arrays with room for one picture per border tile. A tile gets an index in those
+// arrays and keeps it while it is in the border, so its picture never has to move. Tiles that are
+// no longer next to the view are removed before new ones are added, and leave their index to those.
 struct border_tiles {
     // A tile to copy from the view to the border, as the index in each.
     struct tile_copy {
         size_t view_index, border_index;
     };
+    struct tile_hash {
+        size_t operator()(df::coord2d tile) const { return tile(); }
+    };
 
     int32_t view_dim_x = 0, view_dim_y = 0;
-    int32_t cell_columns = 0, cell_rows = 0;
-    // For each cell, the tile whose picture it keeps now, if any. Use index_of to look up a cell.
-    std::vector<std::optional<df::coord2d>> tile_in_cell;
+    std::unordered_map<df::coord2d, size_t, tile_hash> index_of_tile; // the tiles in the border
+    std::vector<size_t> free_indexes;     // those that no tile has now
     std::vector<tile_copy> tiles_to_copy; // for the last camera move
+
+    // How many tiles fit in the border: all those around the view, with the four corners. That is
+    // enough, as the map is always less than a tile behind the camera.
+    size_t capacity() const { return size_t(2 * (view_dim_x + view_dim_y) + 4); }
 
     // Empties the border and makes it fit a view of this many columns and rows. Emptying matters
     // when the level changes: the same x and y is then another tile, and the old picture must not
@@ -100,35 +99,41 @@ struct border_tiles {
     void reset(int32_t dim_x, int32_t dim_y) {
         view_dim_x = dim_x;
         view_dim_y = dim_y;
-        // The border is one tile wide on each side of the view. That is enough, as the map is
-        // always less than a tile behind the camera.
-        cell_columns = dim_x + 2;
-        cell_rows = dim_y + 2;
-        tile_in_cell.assign(size_t(cell_columns) * size_t(cell_rows), std::nullopt);
+        index_of_tile.clear();
+        free_indexes.resize(capacity());
+        std::iota(free_indexes.begin(), free_indexes.end(), size_t(0));
     }
 
-    // The cell that this tile goes in. The tile may be left of the map or above it.
-    df::coord2d cell_of(df::coord2d tile) const {
-        return df::coord2d((tile.x % cell_columns + cell_columns) % cell_columns,
-                           (tile.y % cell_rows + cell_rows) % cell_rows);
-    }
-
-    // The index of a cell in tile_in_cell and in the caller's arrays.
-    size_t index_of(df::coord2d cell) const { return size_t(cell.x * cell_rows + cell.y); }
-
-    // The cell that keeps this tile's picture, if the tile is in the border.
-    std::optional<df::coord2d> find(df::coord2d tile) const {
-        const df::coord2d cell = cell_of(tile);
-        if (tile_in_cell[index_of(cell)] != tile)
+    // The index of this tile's picture, if the tile is in the border.
+    std::optional<size_t> find(df::coord2d tile) const {
+        const auto found = index_of_tile.find(tile);
+        if (found == index_of_tile.end())
             return std::nullopt;
-        return cell;
+        return found->second;
     }
 
-    // Puts a tile in the border, and returns the index of the cell to put its picture in.
+    // Puts a tile in the border, and returns the index to put its picture at. The tile must be next
+    // to the view, and remove_far_tiles must have run for that view, so that there is room.
     size_t add(df::coord2d tile) {
-        const size_t index = index_of(cell_of(tile));
-        tile_in_cell[index] = tile;
-        return index;
+        const auto [entry, is_new] = index_of_tile.try_emplace(tile, 0);
+        if (is_new) {
+            entry->second = free_indexes.back();
+            free_indexes.pop_back();
+        }
+        return entry->second;
+    }
+
+    // Removes the tiles that are not next to the view that has this top left tile.
+    void remove_far_tiles(df::coord2d view) {
+        std::erase_if(index_of_tile, [&](const auto &entry) {
+            const df::coord2d tile = entry.first;
+            const bool next_to_view = !in_view(view, tile) &&
+                                      tile.x >= view.x - 1 && tile.x <= view.x + view_dim_x &&
+                                      tile.y >= view.y - 1 && tile.y <= view.y + view_dim_y;
+            if (!next_to_view)
+                free_indexes.push_back(entry.second);
+            return !next_to_view;
+        });
     }
 
     // Whether a map tile is in the view that has this top left tile.
@@ -141,6 +146,7 @@ struct border_tiles {
     // the border the tiles around the new view that were in the old view, and returns what the
     // caller must copy for that.
     const std::vector<tile_copy> &camera_moved(df::coord2d old_view, df::coord2d new_view) {
+        remove_far_tiles(new_view);
         tiles_to_copy.clear();
         each_tile_around_view(view_dim_x, view_dim_y, [&](int32_t x, int32_t y) {
             const df::coord2d tile = new_view + df::coord2d(x, y);
@@ -340,14 +346,18 @@ struct drawn_map {
     // (10, 10) to (11, 11) with a view of 20 by 20. Column 10 and row 10 still show at the left and
     // the top of the screen, down to tile (10, 30) and across to tile (30, 10). The last view ended
     // at column 29 and row 29, so it had neither of those two.
+    //
+    // The caller gets their pictures and adds them to the border; this makes room for them there.
     std::vector<df::coord2d> unknown_tiles(int32_t viewport_zoom_factor, df::coord2d last,
-                                           df::coord2d camera) const {
+                                           df::coord2d camera) {
         std::vector<df::coord2d> unknown;
         each_uncovered_tile(shift_px(viewport_zoom_factor), [&](int32_t x, int32_t y) {
             const df::coord2d tile = camera + df::coord2d(x, y);
             if (!border.in_view(last, tile) && !border.find(tile))
                 unknown.push_back(tile);
         });
+        if (!unknown.empty())
+            border.remove_far_tiles(camera);
         return unknown;
     }
 };

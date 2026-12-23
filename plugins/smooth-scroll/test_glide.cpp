@@ -28,7 +28,7 @@ struct view {
 
     view() {
         g.border.reset(dim_x, dim_y);
-        border.assign(g.border.tile_in_cell.size(), -1);
+        border.assign(g.border.capacity(), -1);
     }
     static int32_t number(int32_t tx, int32_t ty) { return (tx + 500) * 1000 + ty + 500; }
     float map_x() const { return float(x) - g.lag_x.tiles; }
@@ -80,8 +80,8 @@ struct view {
             }
         g.each_uncovered_tile(shift, [&](int32_t tx, int32_t ty) {
             mark(shift.x + tile_start_px(zoom, tx), shift.y + tile_start_px(zoom, ty));
-            const auto cell = g.border.find(df::coord2d(x + tx, y + ty));
-            assert(cell && border[g.border.index_of(*cell)] == number(x + tx, y + ty));
+            const auto index = g.border.find(df::coord2d(x + tx, y + ty));
+            assert(index && border.at(*index) == number(x + tx, y + ty));
         });
         for (const auto d : drawn)
             assert(d);
@@ -212,18 +212,46 @@ void test_border_after_any_move() {
         const int32_t from_x = s.x, from_y = s.y, most = i % 10 ? 3 : 40;
         s.x = std::clamp(from_x + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
         s.y = std::clamp(from_y + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
+        if (i % 5 == 0) { // the most the border can hold: every tile around the new view
+            const df::coord2d camera(s.x, s.y);
+            s.g.border.remove_far_tiles(camera);
+            each_tile_around_view(dim_x, dim_y, [&](int32_t x, int32_t y) {
+                const df::coord2d t = camera + df::coord2d(x, y);
+                assert(s.g.border.find(t) || !s.g.border.free_indexes.empty());
+                s.border.at(s.g.border.add(t)) = view::number(t.x, t.y);
+            });
+            assert(s.g.border.free_indexes.empty());
+        }
         s.camera_moved(from_x, from_y);
         for (int32_t tx = s.x - 1; tx < s.x + dim_x + 1; ++tx)
             for (int32_t ty = s.y - 1; ty < s.y + dim_y + 1; ++ty) {
                 const auto in = [&](int32_t vx, int32_t vy) {
                     return tx >= vx && tx < vx + dim_x && ty >= vy && ty < vy + dim_y;
                 };
-                const auto cell = s.g.border.find(df::coord2d(tx, ty));
-                assert(cell || in(s.x, s.y) || !in(from_x, from_y));
-                if (cell)
-                    assert(s.border[s.g.border.index_of(*cell)] == view::number(tx, ty));
+                const auto index = s.g.border.find(df::coord2d(tx, ty));
+                assert(index || in(s.x, s.y) || !in(from_x, from_y));
+                if (index)
+                    assert(s.border.at(*index) == view::number(tx, ty));
             }
     }
+}
+
+// A border that is full has room for the corners of the next diagonal move, and none is left of a
+// border that is reset.
+void test_border_makes_room() {
+    view s;
+    each_tile_around_view(dim_x, dim_y, [&](int32_t x, int32_t y) {
+        s.g.border.add(df::coord2d(s.x + x, s.y + y));
+    });
+    assert(s.g.border.free_indexes.empty());
+    s.g.lag_x.tiles = s.g.lag_y.tiles = 0.5f;
+    const auto corners = s.g.unknown_tiles(s.zoom, df::coord2d(s.x, s.y),
+                                           df::coord2d(s.x + 5, s.y + 5));
+    assert(!corners.empty() && s.g.border.free_indexes.size() >= corners.size());
+
+    s.g.border.reset(dim_x, dim_y);
+    assert(s.g.border.index_of_tile.empty());
+    assert(s.g.border.free_indexes.size() == s.g.border.capacity());
 }
 
 // The minimap is redrawn at the first move, now and then during a scroll, and once at its end.
@@ -340,6 +368,7 @@ int main() {
     test_diagonal();
     test_zigzag();
     test_border_after_any_move();
+    test_border_makes_room();
     test_minimap();
     test_keys();
     return 0;

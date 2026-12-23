@@ -86,15 +86,19 @@ struct border_tiles {
     struct tile_copy {
         size_t view_index, border_index;
     };
-    // Calling a coord2d gives its hash; DFHack has no std::hash for it.
+    // Tells index_of_tile how to hash a tile, as DFHack has no std::hash for a coord2d. Calling a
+    // coord2d gives its hash.
     struct tile_hash {
         size_t operator()(df::coord2d tile) const { return tile(); }
     };
 
     int32_t view_dim_x = 0, view_dim_y = 0;
-    std::unordered_map<df::coord2d, size_t, tile_hash> index_of_tile; // the tiles in the border
-    std::vector<size_t> free_indexes;     // those that no tile has now
-    std::vector<tile_copy> tiles_to_copy; // for the last camera move
+    // Every tile that is in the border now, with the index of its picture in the caller's arrays.
+    std::unordered_map<df::coord2d, size_t, tile_hash> index_of_tile;
+    // The other indexes in those arrays: no tile uses them now, so a new tile can get one.
+    std::vector<size_t> free_indexes;
+    // What camera_moved returns. It is kept only to use its memory again for the next move.
+    std::vector<tile_copy> tiles_to_copy;
 
     // How many tiles fit in the border: all those around the view, with the four corners. That is
     // enough, as the map is always less than a tile behind the camera.

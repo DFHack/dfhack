@@ -36,6 +36,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -161,7 +162,8 @@ df::coord2d camera_before_fill; // where the camera was when that fill began, af
 // DF's latest fill of the viewport arrays.
 struct latest_fill {
     bool valid = false;
-    int32_t x = 0, y = 0, z = 0; // the camera's corner
+    df::coord2d camera;
+    int32_t z = 0;
     int32_t viewport_zoom_factor = 0, dim_x = 0, dim_y = 0;
     uint32_t ms = 0;                 // when
     const void *buf = nullptr;       // the main viewport's array it went into
@@ -172,9 +174,8 @@ struct latest_fill {
         return zoom_now == viewport_zoom_factor && main->dim_x == dim_x && main->dim_y == dim_y;
     }
 } fill;
-// The origin as DF set it, while the shifted one is kept for update_all's draws over the map.
-bool origin_kept = false;
-DFHack::Coord2d<int32_t> kept_origin;
+// The origin as DF set it, while the renderer has the shifted one; empty when it is not shifted.
+std::optional<DFHack::Coord2d<int32_t>> kept_origin;
 decltype(&SDL_RenderSetClipRect) set_clip_rect = nullptr;
 
 // GetTickCount, behind Core's getTickCount on Windows, moves in 15.6 ms steps: too coarse
@@ -189,6 +190,9 @@ uint32_t now_ms() {
 bool active() {
     return is_enabled && *gamemode == df::game_mode::DWARF && Screen::inGraphicsMode();
 }
+
+// Where DF's camera is: the top left tile of the view.
+df::coord2d camera_now() { return df::coord2d(*window_x, *window_y); }
 
 df::graphic_viewportst *vp_in(size_t s) {
     return s == 0 ? gps->main_viewport : gps->lower_viewport[s - 1];
@@ -209,26 +213,25 @@ const df::graphic_viewportst *drawn_vp(size_t s) {
 // the top of the window: nothing is drawn in that strip, so that it stays black. Call with mtx
 // held.
 void shift_origin(df::renderer_2d_base *r, DFHack::Coord2d<int32_t> shift) {
-    kept_origin = {r->origin_x, r->origin_y};
-    origin_kept = true;
+    // Direct3D 9 does not take an area that goes past the window, as the map's last tiles do.
+    const SDL_Rect area = {r->origin_x, r->origin_y, r->cur_w - r->origin_x,
+                           r->cur_h - r->origin_y};
+    kept_origin.emplace(r->origin_x, r->origin_y);
     r->origin_x += shift.x;
     r->origin_y += shift.y;
-    // Direct3D 9 does not take an area that goes past the window, as the map's last tiles do.
-    const SDL_Rect area = {kept_origin.x, kept_origin.y, r->cur_w - kept_origin.x,
-                           r->cur_h - kept_origin.y};
     if (set_clip_rect)
         set_clip_rect(static_cast<SDL_Renderer *>(r->sdl_renderer), &area);
 }
 
 // Call with mtx held.
 void restore_origin(df::renderer_2d_base *r) {
-    if (!origin_kept)
+    if (!kept_origin)
         return;
     if (set_clip_rect)
         set_clip_rect(static_cast<SDL_Renderer *>(r->sdl_renderer), nullptr);
-    r->origin_x = kept_origin.x;
-    r->origin_y = kept_origin.y;
-    origin_kept = false;
+    r->origin_x = kept_origin->x;
+    r->origin_y = kept_origin->y;
+    kept_origin.reset();
 }
 
 int slot_of(const df::graphic_viewportst *vp) {
@@ -254,9 +257,9 @@ void before_fill() {
     const uint32_t ms = std::min(now - frame_ms, smooth_scroll::max_frame_ms);
     frame_ms = now;
     const float v = speed / 1000;
-    const int32_t x = *window_x, y = *window_y;
+    const df::coord2d camera = camera_now();
     int push_x = 0, push_y = 0;
-    if (!fill.on_level(*window_z) || x != fill.x || y != fill.y) {
+    if (!fill.on_level(*window_z) || camera != fill.camera) {
         // Something else moved the camera: show that place first. The keys wait a frame.
         map.jump_to_camera();
     } else {
@@ -267,19 +270,19 @@ void before_fill() {
     }
     const df::graphic_viewportst *main = gps->main_viewport;
     scrolled = main && (push_x || push_y);
-    if (!push_x)
-        map.lag_x.catch_up(ms);
-    if (!push_y)
-        map.lag_y.catch_up(ms);
     // DF's own limits for the camera: half a view past the edge of the map.
     if (scrolled && push_x)
         *window_x = map.lag_x.scroll(*window_x, v * float(push_x), ms, -(main->dim_x / 2),
                                      world->map.x_count - main->dim_x / 2 - 1);
+    else
+        map.lag_x.catch_up(ms);
     if (scrolled && push_y)
         *window_y = map.lag_y.scroll(*window_y, v * float(push_y), ms, -(main->dim_y / 2),
                                      world->map.y_count - main->dim_y / 2 - 1);
-    camera_before_fill = df::coord2d(*window_x, *window_y);
-    if (minimap.next_frame(*window_x != x || *window_y != y, scrolled, now)) {
+    else
+        map.lag_y.catch_up(ms);
+    camera_before_fill = camera_now();
+    if (minimap.next_frame(camera_before_fill != camera, scrolled, now)) {
         game->minimap.update = 1;
         game->minimap.mustmake = 1;
     }
@@ -329,8 +332,7 @@ template <class DfFill> void fill_corners(DfFill df_fill) {
         std::lock_guard<std::mutex> lock(mtx);
         if (!gps->main_viewport || !fill.same_size(fill.viewport_zoom_factor, gps->main_viewport))
             return;
-        corners = map.unknown_tiles(fill.viewport_zoom_factor, df::coord2d(fill.x, fill.y),
-                                    df::coord2d(*window_x, *window_y));
+        corners = map.unknown_tiles(fill.viewport_zoom_factor, fill.camera, camera_now());
     }
     for (const auto &tile : corners)
         fill_outside_view(tile.x, tile.y, df_fill);
@@ -345,27 +347,25 @@ void after_fill() {
 
     std::lock_guard<std::mutex> lock(mtx);
     const uint32_t now = now_ms();
-    const int32_t x = *window_x, y = *window_y;
+    const df::coord2d camera = camera_now();
     // The _old arrays hold the previous fill only if DF swapped once since then.
     const bool same_view = fill.on_level(*window_z) &&
                            fill.same_size(r->viewport_zoom_factor, main) &&
                            main->screentexpos_old == fill.buf && now - fill.ms < stale_ms;
-    const bool moved = x != fill.x || y != fill.y;
     if (!same_view) {
         map.jump_to_camera();
         map.border.reset(main->dim_x, main->dim_y);
         for (auto &b : border_viewports)
             b.resize(map.border.capacity());
-    } else if (df::coord2d(x, y) != camera_before_fill) {
+    } else if (camera != camera_before_fill) {
         // Something moved the camera during the fill, so the lag and the border are for another
         // place. Without a lag the border does not show.
         map.jump_to_camera();
-    } else if (moved && scrolled) {
+    } else if (scrolled && camera != fill.camera) {
         std::array<const df::graphic_viewportst *, slots> shown;
         for (size_t s = 0; s < slots; ++s) // _old of a viewport not drawn holds some other view
             shown[s] = fill.drawn[s] ? drawn_vp(s) : nullptr;
-        map.border.camera_moved(df::coord2d(fill.x, fill.y), df::coord2d(x, y),
-                                [&](size_t view_index, size_t border_index) {
+        map.border.camera_moved(fill.camera, camera, [&](size_t view_index, size_t border_index) {
             for (size_t s = 0; s < slots; ++s)
                 border_viewports[s].copy_shown(shown[s], view_index, border_index);
         });
@@ -373,8 +373,7 @@ void after_fill() {
     for (size_t s = 0; s < slots; ++s)
         fill.drawn[s] = drawn_vp(s) != nullptr;
     fill.valid = true;
-    fill.x = x;
-    fill.y = y;
+    fill.camera = camera;
     fill.z = *window_z;
     fill.viewport_zoom_factor = r->viewport_zoom_factor;
     fill.dim_x = main->dim_x;
@@ -529,29 +528,28 @@ struct renderer_hook : df::renderer_2d_base {
         std::lock_guard<std::mutex> lock(mtx); // held while DF draws: plugin_shutdown waits for it
         restore_origin(this); // only if update_all did not run since the last map draw
         const int slot = active() ? slot_of(vp) : -1;
-        if (slot < 0)
-            return INTERPOSE_NEXT(update_full_viewport)(vp);
-
-        const auto shift = shift_now(viewport_zoom_factor);
+        const auto shift =
+            slot < 0 ? DFHack::Coord2d<int32_t>(0, 0) : shift_now(viewport_zoom_factor);
         if (shift.x == 0 && shift.y == 0)
             return INTERPOSE_NEXT(update_full_viewport)(vp);
 
         shift_origin(this, shift);
+        const int32_t shifted_x = origin_x, shifted_y = origin_y;
         INTERPOSE_NEXT(update_full_viewport)(vp);
         auto &border_vp = border_viewports[size_t(slot)].vp;
         const auto tile_px = [this](int32_t n) { return tile_start_px(viewport_zoom_factor, n); };
         map.each_uncovered_tile(shift, [&](int32_t x, int32_t y) {
-            const auto index = map.border.find(df::coord2d(fill.x + x, fill.y + y));
+            const auto index = map.border.find(fill.camera + df::coord2d(x, y));
             if (!index)
                 return;
             // update_viewport_tile draws column n at origin_x + tile_px(n), and row 0 at origin_y.
             const int32_t column = int32_t(*index);
-            origin_x = kept_origin.x + shift.x + tile_px(x) - tile_px(column);
-            origin_y = kept_origin.y + shift.y + tile_px(y);
+            origin_x = shifted_x + tile_px(x) - tile_px(column);
+            origin_y = shifted_y + tile_px(y);
             update_viewport_tile(&border_vp, column, 0);
         });
-        origin_x = kept_origin.x + shift.x;
-        origin_y = kept_origin.y + shift.y;
+        origin_x = shifted_x;
+        origin_y = shifted_y;
         // DF draws the main viewport after the lower ones, then the world map if shown.
         const auto *map_port = gps->main_map_port;
         if (slot != 0 || (map_port && map_port->flag.bits.active))
@@ -649,7 +647,7 @@ DFhackCExport command_result plugin_shutdown(color_ostream &) {
     // A frame that is being drawn still needs the update_all hook to put the origin back.
     const auto frame_under_way = [] {
         std::lock_guard<std::mutex> lock(mtx);
-        return origin_kept;
+        return kept_origin.has_value();
     };
     while (frame_under_way())
         std::this_thread::sleep_for(std::chrono::milliseconds(1));

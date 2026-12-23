@@ -9,7 +9,8 @@
 //   map        where the map is drawn on screen: anywhere between two tiles
 //   lag        how far the map is still behind the camera, in tiles: less than 1 along x and y
 //   view       the tiles the camera sees; DF knows how to draw these tiles and no others
-//   border     the tiles just outside the view, as they looked when they were last in it
+//   border     the tiles just outside the view, as they looked when they were last in it; a corner
+//              tile that never was in it is filled in specially
 //
 // Why a border: say the camera goes from tile 10 to 11 and the map is drawn at 10.3. The left
 // edge of the screen still shows most of tile 10, but the view now starts at tile 11. So tile 10
@@ -96,6 +97,14 @@ struct border_tiles {
         if (tile_in[size_t(cell.x * dim_y + cell.y)] != t)
             return std::nullopt;
         return cell;
+    }
+
+    // Puts a tile in the border that was never in the view, and returns the cell to fill for it.
+    size_t add(tile t) {
+        const tile cell = cell_of(t);
+        const size_t index = size_t(cell.x * dim_y + cell.y);
+        tile_in[index] = t;
+        return index;
     }
 
     // The top left tile of the view was `from` and is now `to`. Puts the tiles that left the view
@@ -297,37 +306,54 @@ struct drawn_map {
     // The map is drawn where the camera is.
     void jump_to_camera() { lag_x.tiles = lag_y.tiles = 0; }
 
-    // Finds what to draw on the part of the screen that the view no longer covers, now that the
-    // map is drawn shifted by (shift_x, shift_y) pixels; camera is the top left tile of the view.
-    // For each tile there it calls draw(in_border, x, y, px, py): draw the tile in cell (x, y) of
-    // the border at (px, py), in pixels from where the map starts without a shift. A diagonal
-    // scroll also uncovers a bit of the corners, where the tile was often never in view. If the
-    // border does not have it, in_border is false and (x, y) is the nearest tile of the view,
-    // drawn there as a stand-in.
-    template <class Draw>
-    void each_uncovered_tile(int32_t zoom, border_tiles::tile camera, int32_t dim_x, int32_t dim_y,
-                             int32_t shift_x, int32_t shift_y, Draw draw) const {
+    // Finds the tiles on the part of the screen that the view does not cover while the map is drawn
+    // shifted by (shift_x, shift_y) pixels. For each it calls visit(x, y, px, py): tile (x, y),
+    // counted from the view's top left tile, belongs at (px, py), in pixels from where the map
+    // starts without a shift.
+    template <class Visit>
+    static void each_uncovered_tile(int32_t zoom, int32_t dim_x, int32_t dim_y, int32_t shift_x,
+                                    int32_t shift_y, Visit visit) {
         const int32_t tile_size = std::max(tile_start_px(zoom, 1), 1);
         const int32_t width = tile_start_px(zoom, dim_x), height = tile_start_px(zoom, dim_y);
-        const auto draw_if_visible = [&](int32_t tx, int32_t ty) {
+        const auto visit_if_visible = [&](int32_t tx, int32_t ty) {
             const int32_t px = shift_x + tile_start_px(zoom, tx);
             const int32_t py = shift_y + tile_start_px(zoom, ty);
-            if (px + tile_size <= 0 || px >= width || py + tile_size <= 0 || py >= height)
-                return;
-            if (const auto cell = border.find({camera.x + tx, camera.y + ty}))
-                draw(true, cell->x, cell->y, px, py);
-            else
-                draw(false, std::clamp(tx, 0, dim_x - 1), std::clamp(ty, 0, dim_y - 1), px, py);
+            if (px + tile_size > 0 && px < width && py + tile_size > 0 && py < height)
+                visit(tx, ty, px, py);
         };
 
         // The map lags less than a tile, so only the tiles right next to the view can show.
         for (int32_t tx = -1; tx <= dim_x; ++tx) {
-            draw_if_visible(tx, -1);
+            visit_if_visible(tx, -1);
             if (tx < 0 || tx >= dim_x)
                 for (int32_t ty = 0; ty < dim_y; ++ty)
-                    draw_if_visible(tx, ty);
-            draw_if_visible(tx, dim_y);
+                    visit_if_visible(tx, ty);
+            visit_if_visible(tx, dim_y);
         }
+    }
+
+    // The tiles on that part of the screen that we have no picture of: they are not in the border,
+    // nor were they in the last view (what leaves the view goes in the border). `last` and `camera`
+    // are the top left tiles of the last view and the new one.
+    //
+    // Only a diagonal scroll has such tiles, two for each tile it moves. Say the camera goes from
+    // (10, 10) to (11, 11) with a view of 20 by 20. Column 10 and row 10 still show at the left and
+    // the top of the screen, down to tile (10, 30) and across to tile (30, 10). The last view ended
+    // at column 29 and row 29, so it had neither of those two.
+    std::vector<border_tiles::tile> unknown_tiles(int32_t zoom, border_tiles::tile last,
+                                                  border_tiles::tile camera, int32_t dim_x,
+                                                  int32_t dim_y) const {
+        std::vector<border_tiles::tile> unknown;
+        const auto [shift_x, shift_y] = shift_px(zoom);
+        each_uncovered_tile(zoom, dim_x, dim_y, shift_x, shift_y,
+                            [&](int32_t tx, int32_t ty, int32_t, int32_t) {
+            const border_tiles::tile t = {camera.x + tx, camera.y + ty};
+            const bool in_last_view = t.x >= last.x && t.x < last.x + dim_x &&
+                                      t.y >= last.y && t.y < last.y + dim_y;
+            if (!in_last_view && !border.find(t))
+                unknown.push_back(t);
+        });
+        return unknown;
     }
 };
 

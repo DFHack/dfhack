@@ -22,9 +22,9 @@ constexpr int32_t dim_x = 25, dim_y = 17;
 struct view {
     drawn_map g;
     int32_t x = 100, y = 100;
-    std::vector<int32_t> border;                    // the tiles in g.border
-    int32_t last_x = 100, last_y = 100; // where the camera was before its latest move
-    int stand_ins = 0;
+    std::vector<int32_t> border; // the tiles in g.border
+    int32_t zoom = 32;
+    int corners_filled = 0;
 
     view() {
         g.border.clear(dim_x, dim_y);
@@ -37,8 +37,17 @@ struct view {
         const int32_t px = x, py = y;
         if (vx != 0) x = g.lag_x.scroll(x, vx, ms, -12, 179); else g.lag_x.catch_up(ms);
         if (vy != 0) y = g.lag_y.scroll(y, vy, ms, -8, 183); else g.lag_y.catch_up(ms);
+        fill_corners(px, py);
         if (x != px || y != py)
             camera_moved(px, py);
+    }
+    // As the plugin does, before the tiles that left the view are copied.
+    void fill_corners(int32_t from_x, int32_t from_y) {
+        const auto unknown = g.unknown_tiles(zoom, {from_x, from_y}, {x, y}, dim_x, dim_y);
+        assert(unknown.size() <= 2);
+        for (const auto &t : unknown)
+            border[g.border.add(t)] = number(t.x, t.y);
+        corners_filled += int(unknown.size());
     }
     void camera_moved(int32_t from_x, int32_t from_y) {
         std::vector<int32_t> shown(size_t(dim_x * dim_y));
@@ -50,13 +59,11 @@ struct view {
             std::copy_n(shown.begin() + int(run.view_first), run.count,
                         border.begin() + int(run.border_first));
         }
-        last_x = from_x;
-        last_y = from_y;
     }
 
-    // Checks that the map covers the screen: every pixel drawn once, each uncovered tile with the
-    // right picture, and a stand-in only for a tile that the last view did not have.
-    void check_cover(int32_t zoom) {
+    // Checks that the map covers the screen: every pixel drawn once, and each uncovered tile with
+    // the right picture.
+    void check_cover() {
         const auto [sx, sy] = g.shift_px(zoom);
         const int32_t t = tile_start_px(zoom, 1);
         const int32_t w = tile_start_px(zoom, dim_x), h = tile_start_px(zoom, dim_y);
@@ -74,19 +81,14 @@ struct view {
                     mark(px, py);
             }
         const int32_t shift_x = sx, shift_y = sy;
-        g.each_uncovered_tile(zoom, {x, y}, dim_x, dim_y, sx, sy,
-                              [&](bool in_border, int32_t tx, int32_t ty, int32_t px, int32_t py) {
+        g.each_uncovered_tile(zoom, dim_x, dim_y, sx, sy,
+                              [&](int32_t tx, int32_t ty, int32_t px, int32_t py) {
             mark(px, py);
-            // Its place from the view's corner. Zooms here are multiples of 4, so tiles are even.
-            const int32_t i = (px - shift_x) / t, j = (py - shift_y) / t;
-            if (in_border) {
-                assert(border[size_t(tx * g.border.dim_y + ty)] == number(x + i, y + j));
-                return;
-            }
-            ++stand_ins;
-            assert(tx == std::clamp(i, 0, dim_x - 1) && ty == std::clamp(j, 0, dim_y - 1));
-            assert(x + i < last_x || x + i >= last_x + dim_x ||
-                   y + j < last_y || y + j >= last_y + dim_y);
+            assert(px == shift_x + tile_start_px(zoom, tx));
+            assert(py == shift_y + tile_start_px(zoom, ty));
+            const auto cell = g.border.find({x + tx, y + ty});
+            assert(cell && border[size_t(cell->x * g.border.dim_y + cell->y)] ==
+                               number(x + tx, y + ty));
         });
         for (const auto d : drawn)
             assert(d);
@@ -116,7 +118,7 @@ void test_held_key_moves_the_map() {
                     assert(near(s.map_x(), 100 + v * float(ms) * float(i)));
                     assert(s.g.lag_x.tiles * (v > 0 ? 1 : -1) > -2e-3f);
                     assert(std::fabs(s.g.lag_x.tiles) < 1);
-                    s.check_cover(32);
+                    s.check_cover();
                 }
                 const int32_t end = s.x;
                 const float from = s.map_x();
@@ -125,7 +127,7 @@ void test_held_key_moves_the_map() {
                             std::min(std::fabs(v), std::fabs(float(end) - from))));
                 s.frame(0, 0, 1000);
                 assert(s.x == end && s.g.lag_x.tiles == 0 && s.y == 100);
-                assert(s.stand_ins == 0); // only a diagonal scroll needs them
+                assert(s.corners_filled == 0); // only a diagonal scroll needs them
             }
 }
 
@@ -137,7 +139,7 @@ void test_turning_back() {
     s.frame(0.025f, 0, 8); // 2.7 tiles
     s.frame(-0.025f, 0, 8);
     assert(near(s.map_x(), 102.5f) && s.x == 102 && near(s.g.lag_x.tiles, -0.5f));
-    s.check_cover(128);
+    s.check_cover();
 }
 
 // The camera stops at DF's limit, and a camera already beyond it is not pulled back.
@@ -164,16 +166,29 @@ void test_random_scrolling() {
         seed = seed * 1103515245u + 12345u;
         return (seed >> 8) % n;
     };
-    view s;
-    int vx = 0, vy = 0;
-    for (int i = 0; i < 20000; ++i) {
-        if (rnd(10) == 0) {
-            vx = int(rnd(3)) - 1;
-            vy = int(rnd(3)) - 1;
+    for (const int32_t zoom : {16, 20, 32}) {
+        view s;
+        s.zoom = zoom;
+        int vx = 0, vy = 0;
+        for (int i = 0; i < 4000; ++i) {
+            if (rnd(10) == 0) {
+                vx = int(rnd(3)) - 1;
+                vy = int(rnd(3)) - 1;
+            }
+            s.frame(0.025f * float(vx), 0.025f * float(vy), 5 + rnd(35));
+            s.check_cover();
         }
-        s.frame(0.025f * float(vx), 0.025f * float(vy), 5 + rnd(35));
-        s.check_cover(16 + 4 * int32_t(rnd(5)));
     }
+}
+
+// A steady diagonal scroll has two corners filled in for each tile it moves, each of them once.
+void test_diagonal() {
+    view s;
+    for (int i = 0; i < 100; ++i) {
+        s.frame(0.012f, 0.012f, 10);
+        s.check_cover();
+    }
+    assert(s.x == 112 && s.y == 112 && s.corners_filled == 2 * 12);
 }
 
 // Turning back again and again halfway through a tile, during a diagonal scroll, still draws the
@@ -184,11 +199,11 @@ void test_zigzag() {
     s.frame(0, 0.001f, 20);  // and one down
     for (int i = 0; i < 10; ++i) {
         s.frame(-0.025f, 0.001f, 20);
-        s.check_cover(32);
+        s.check_cover();
         s.frame(0.025f, 0.001f, 20);
-        s.check_cover(32);
+        s.check_cover();
     }
-    assert(s.y == 101 && s.g.lag_y.tiles > 0.5f && s.stand_ins == 0);
+    assert(s.y == 101 && s.g.lag_y.tiles > 0.5f);
 }
 
 // Any camera move, also past the edge of the map and of more than a view, copies the right tiles.
@@ -330,6 +345,7 @@ int main() {
     test_turning_back();
     test_map_edge();
     test_random_scrolling();
+    test_diagonal();
     test_zigzag();
     test_border_after_any_move();
     test_minimap();

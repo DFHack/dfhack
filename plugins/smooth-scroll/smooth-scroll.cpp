@@ -9,6 +9,8 @@
 // leaves a strip with no data. DF keeps the arrays it showed last as the _old twins of the ones
 // it fills; when a held key moves the camera, this plugin copies the tiles that leave the view from
 // the _old arrays into its own (the border), and DF's own tile draw draws the strip from those.
+// A diagonal scroll also shows a corner tile that never was in the view: DF fills that one when
+// this plugin runs its fill once more with the camera there.
 //
 // What runs, in order (on_sdl_event and the feed hook only on input):
 //   on_sdl_event          notes which keys go down and up
@@ -16,6 +18,7 @@
 //   feed hook             undoes DF's camera move for a held key and notes its direction
 //   render hook
 //     before_fill         moves the map on, and the camera with it if a key is held
+//     fill_corners        has DF fill the corner tiles that were never in view, for the border
 //     DF's own render     fills the viewport arrays for the camera's place
 //     after_fill          keeps the tiles that a held key's move took out of the view
 //   update_full_viewport  DF draws the arrays shifted, then the strip from the border
@@ -36,6 +39,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -139,6 +143,13 @@ struct border_viewport {
         TILE_ARRAYS(COPY)
 #undef COPY
     }
+
+    // Copies one tile from the arrays DF just filled; null as above.
+    void copy_filled(const df::graphic_viewportst *src, size_t view_cell, size_t border_cell) {
+#define COPY(name) vp.name[border_cell] = src ? src->name[view_cell] : 0;
+        TILE_ARRAYS(COPY)
+#undef COPY
+    }
 };
 
 // DF already keeps the array fill (simulation thread) and the draw (render thread) apart;
@@ -183,12 +194,16 @@ bool active() {
     return is_enabled && *gamemode == df::game_mode::DWARF && Screen::inGraphicsMode();
 }
 
+df::graphic_viewportst *vp_in(size_t s) {
+    return s == 0 ? gps->main_viewport : gps->lower_viewport[s - 1];
+}
+
 // The viewport in slot s if DF draws it the size of the main one, else null.
 const df::graphic_viewportst *drawn_vp(size_t s) {
     const df::graphic_viewportst *main = gps->main_viewport;
+    const df::graphic_viewportst *vp = vp_in(s);
     if (s == 0)
-        return main;
-    const df::graphic_viewportst *vp = gps->lower_viewport[s - 1];
+        return vp;
     if (!vp || !vp->flag.bits.active || vp->dim_x != main->dim_x || vp->dim_y != main->dim_y)
         return nullptr;
     return vp;
@@ -204,11 +219,9 @@ void restore_origin(df::renderer_2d_base *r) {
 }
 
 int slot_of(const df::graphic_viewportst *vp) {
-    if (vp == gps->main_viewport)
-        return 0;
-    for (size_t i = 0; i + 1 < slots; ++i)
-        if (vp == gps->lower_viewport[i])
-            return int(i + 1);
+    for (size_t s = 0; s < slots; ++s)
+        if (vp == vp_in(s))
+            return int(s);
     return -1;
 }
 
@@ -254,6 +267,55 @@ void before_fill() {
         game->minimap.update = 1;
         game->minimap.mustmake = 1;
     }
+}
+
+// Has DF fill map tile (x, y), which is not in the view, and puts it in the border. For that the
+// view is made 3 by 3 tiles with this one in the middle; at 1 by 1, DF gets the edges of some tiles
+// wrong. DF's normal fill has to follow: it clears and redraws all that this leaves behind.
+template <class DfFill> void fill_outside_view(int32_t x, int32_t y, DfFill df_fill) {
+    const int32_t camera_x = *window_x, camera_y = *window_y;
+    const auto update = game->minimap.update, mustmake = game->minimap.mustmake;
+    std::array<std::pair<int32_t, int32_t>, slots> dims;
+    for (size_t s = 0; s < slots; ++s)
+        if (auto *vp = vp_in(s)) {
+            dims[s] = {vp->dim_x, vp->dim_y};
+            vp->dim_x = vp->dim_y = 3;
+        }
+    *window_x = x - 1;
+    *window_y = y - 1;
+    game->minimap.update = game->minimap.mustmake = 0; // it would show the camera here
+
+    df_fill();
+
+    {
+        std::lock_guard<std::mutex> lock(mtx);
+        const size_t middle = 4, cell = map.border.add({x, y});
+        for (size_t s = 0; s < slots; ++s)
+            border_viewports[s].copy_filled(drawn_vp(s), middle, cell);
+    }
+    for (size_t s = 0; s < slots; ++s)
+        if (auto *vp = vp_in(s))
+            std::tie(vp->dim_x, vp->dim_y) = dims[s];
+    *window_x = camera_x;
+    *window_y = camera_y;
+    game->minimap.update = update;
+    game->minimap.mustmake = mustmake;
+}
+
+// Runs between before_fill and DF's normal fill: gets the corner tiles that a diagonal scroll shows
+// but that were never in the view. Also once the keys are up: a corner can come into view in
+// the last bit of the glide.
+template <class DfFill> void fill_corners(DfFill df_fill) {
+    std::vector<smooth_scroll::border_tiles::tile> corners;
+    {
+        std::lock_guard<std::mutex> lock(mtx);
+        if (!gps->main_viewport || !fill.same_size(fill.zoom, gps->main_viewport))
+            return;
+        corners = map.unknown_tiles(fill.zoom, {fill.x, fill.y}, {*window_x, *window_y},
+                                    fill.dim_x, fill.dim_y);
+    }
+    for (const auto &tile : corners)
+        fill_outside_view(tile.x, tile.y, df_fill);
 }
 
 // Runs on the simulation thread just after fort mode filled the viewport arrays.
@@ -421,6 +483,8 @@ struct dwarfmode_hook : df::viewscreen_dwarfmodest {
             before_fill();
         {
             mouse_on_map mouse;
+            if (active())
+                fill_corners([&] { INTERPOSE_NEXT(render)(curtick); });
             INTERPOSE_NEXT(render)(curtick);
         }
         if (active())
@@ -452,13 +516,16 @@ struct renderer_hook : df::renderer_2d_base {
         origin_y = base_y + sy;
         INTERPOSE_NEXT(update_full_viewport)(vp);
         const int32_t zoom = viewport_zoom_factor;
-        map.each_uncovered_tile(zoom, {fill.x, fill.y}, vp->dim_x, vp->dim_y, sx, sy,
-                                [&](bool in_border, int32_t tx, int32_t ty, int32_t px,
-                                    int32_t py) {
+        auto &border_vp = border_viewports[size_t(slot)].vp;
+        map.each_uncovered_tile(zoom, vp->dim_x, vp->dim_y, sx, sy,
+                                [&](int32_t tx, int32_t ty, int32_t px, int32_t py) {
+            const auto cell = map.border.find({fill.x + tx, fill.y + ty});
+            if (!cell)
+                return;
             // update_viewport_tile draws tile n at origin + tile_start_px(n).
-            origin_x = base_x + px - tile_start_px(zoom, tx);
-            origin_y = base_y + py - tile_start_px(zoom, ty);
-            update_viewport_tile(in_border ? &border_viewports[size_t(slot)].vp : vp, tx, ty);
+            origin_x = base_x + px - tile_start_px(zoom, cell->x);
+            origin_y = base_y + py - tile_start_px(zoom, cell->y);
+            update_viewport_tile(&border_vp, cell->x, cell->y);
         });
         origin_x = base_x + sx;
         origin_y = base_y + sy;

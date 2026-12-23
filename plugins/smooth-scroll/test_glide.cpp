@@ -54,8 +54,9 @@ struct view {
         for (int32_t i = 0; i < dim_x * dim_y; ++i)
             shown[size_t(i)] = number(from_x + i / dim_y, from_y + i % dim_y);
         const df::coord2d from(from_x, from_y), to(x, y);
-        for (const auto &copy : g.border.camera_moved(from, to))
-            border.at(copy.border_index) = shown.at(copy.view_index);
+        g.border.camera_moved(from, to, [&](size_t view_index, size_t border_index) {
+            border.at(border_index) = shown.at(view_index);
+        });
     }
 
     // Checks that the map covers the screen: every pixel drawn once, and each uncovered tile with

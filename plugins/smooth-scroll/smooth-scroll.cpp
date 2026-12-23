@@ -128,15 +128,12 @@ struct border_viewport {
 #undef RESIZE
     }
 
-    // Copies tiles that left the view from the arrays DF showed before its latest fill. If DF
-    // did not draw this viewport then, or does not now (src is null), they are left empty.
-    void copy_shown(const df::graphic_viewportst *src,
-                    const std::vector<smooth_scroll::border_tiles::tile_copy> &tiles) {
+    // Copies one tile that left the view from the arrays DF showed before its latest fill. If DF
+    // did not draw this viewport then, or does not now (src is null), it is left empty.
+    void copy_shown(const df::graphic_viewportst *src, size_t view_index, size_t border_index) {
         if (src)
             vp.flag = src->flag;
-#define COPY(name)                                                                             \
-    for (const auto &tile : tiles)                                                             \
-        vp.name[tile.border_index] = src ? src->name##_old[tile.view_index] : 0;
+#define COPY(name) vp.name[border_index] = src ? src->name##_old[view_index] : 0;
         TILE_ARRAYS(COPY)
 #undef COPY
     }
@@ -364,10 +361,14 @@ void after_fill() {
         // place. Without a lag the border does not show.
         map.jump_to_camera();
     } else if (moved && scrolled) {
-        const auto &tiles =
-            map.border.camera_moved(df::coord2d(fill.x, fill.y), df::coord2d(x, y));
+        std::array<const df::graphic_viewportst *, slots> shown;
         for (size_t s = 0; s < slots; ++s) // _old of a viewport not drawn holds some other view
-            border_viewports[s].copy_shown(fill.drawn[s] ? drawn_vp(s) : nullptr, tiles);
+            shown[s] = fill.drawn[s] ? drawn_vp(s) : nullptr;
+        map.border.camera_moved(df::coord2d(fill.x, fill.y), df::coord2d(x, y),
+                                [&](size_t view_index, size_t border_index) {
+            for (size_t s = 0; s < slots; ++s)
+                border_viewports[s].copy_shown(shown[s], view_index, border_index);
+        });
     }
     for (size_t s = 0; s < slots; ++s)
         fill.drawn[s] = drawn_vp(s) != nullptr;

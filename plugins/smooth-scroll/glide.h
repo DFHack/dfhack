@@ -78,14 +78,6 @@ template <class Visit> void each_tile_around_view(int32_t dim_x, int32_t dim_y, 
 // Say tile (10, 15) gets index 7. Its picture stays at 7 until the tile is no longer next to the
 // view; then 7 is free for another tile. So a camera move copies only the new tiles' pictures.
 struct border_tiles {
-    // A tile to copy from the view to the border. The pictures are in one-dimensional arrays, so a
-    // single index says where a tile is:
-    //   view_index    in DF's arrays: column by column, each from top to bottom. In a view of 20 by
-    //                 20 tiles, the tile at x 2 and y 3 is at 2 * 20 + 3 = 43.
-    //   border_index  in the caller's arrays: these have no order, see above.
-    struct tile_copy {
-        size_t view_index, border_index;
-    };
     // Tells index_of_tile how to hash a tile, as DFHack has no std::hash for a coord2d. Calling a
     // coord2d gives its hash.
     struct tile_hash {
@@ -97,8 +89,6 @@ struct border_tiles {
     std::unordered_map<df::coord2d, size_t, tile_hash> index_of_tile;
     // The other indexes in those arrays: no tile uses them now, so a new tile can get one.
     std::vector<size_t> free_indexes;
-    // What camera_moved returns. It is kept only to use its memory again for the next move.
-    std::vector<tile_copy> tiles_to_copy;
 
     // How many tiles fit in the border: all those around the view, with the four corners. That is
     // enough, as the map is always less than a tile behind the camera.
@@ -154,19 +144,22 @@ struct border_tiles {
     }
 
     // The camera moved: the top left tile of the view was old_view and is now new_view. Puts in
-    // the border the tiles around the new view that were in the old view, and returns what the
-    // caller must copy for that.
-    const std::vector<tile_copy> &camera_moved(df::coord2d old_view, df::coord2d new_view) {
+    // the border the tiles around the new view that were in the old view, and calls
+    // copy(view_index, border_index) for each, to copy its picture. The pictures are in
+    // one-dimensional arrays, so a single index says where a tile is:
+    //   view_index    in DF's arrays: column by column, each from top to bottom. In a view of 20 by
+    //                 20 tiles, the tile at x 2 and y 3 is at 2 * 20 + 3 = 43.
+    //   border_index  in the caller's arrays: these have no order, see above.
+    template <class Copy>
+    void camera_moved(df::coord2d old_view, df::coord2d new_view, Copy copy) {
         remove_far_tiles(new_view);
-        tiles_to_copy.clear();
         each_tile_around_view(view_dim_x, view_dim_y, [&](int32_t x, int32_t y) {
             const df::coord2d tile = new_view + df::coord2d(x, y);
             if (!in_view(old_view, tile))
                 return;
-            const int32_t index = (tile.x - old_view.x) * view_dim_y + tile.y - old_view.y;
-            tiles_to_copy.push_back({size_t(index), add(tile)});
+            const int32_t view_index = (tile.x - old_view.x) * view_dim_y + tile.y - old_view.y;
+            copy(size_t(view_index), add(tile));
         });
-        return tiles_to_copy;
     }
 };
 

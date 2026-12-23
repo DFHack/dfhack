@@ -523,13 +523,11 @@ struct renderer_hook : df::renderer_2d_base {
     typedef df::renderer_2d_base interpose_base;
 
     DEFINE_VMETHOD_INTERPOSE(void, update_full_viewport, (df::graphic_viewportst * vp)) {
-        std::unique_lock<std::mutex> lock(mtx);
+        std::lock_guard<std::mutex> lock(mtx); // held while DF draws: plugin_shutdown waits for it
         restore_origin(this); // only if update_all did not run since the last map draw
         const int slot = active() ? slot_of(vp) : -1;
-        if (slot < 0) {
-            lock.unlock();
+        if (slot < 0)
             return INTERPOSE_NEXT(update_full_viewport)(vp);
-        }
 
         const auto [sx, sy] = shift_now(viewport_zoom_factor);
         if (sx == 0 && sy == 0)
@@ -654,5 +652,7 @@ DFhackCExport command_result plugin_shutdown(color_ostream &) {
     while (frame_under_way())
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     remove_hooks();
+    // No new map draw comes here now, but one that already did must finish before the code is gone.
+    std::lock_guard<std::mutex> lock(mtx);
     return CR_OK;
 }

@@ -220,8 +220,8 @@ void test_border_after_any_move() {
         s.x = std::clamp(from_x + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
         s.y = std::clamp(from_y + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
         s.camera_moved(from_x, from_y);
-        for (int32_t tx = s.x - border_width; tx < s.x + dim_x + border_width; ++tx)
-            for (int32_t ty = s.y - border_width; ty < s.y + dim_y + border_width; ++ty) {
+        for (int32_t tx = s.x - 1; tx < s.x + dim_x + 1; ++tx)
+            for (int32_t ty = s.y - 1; ty < s.y + dim_y + 1; ++ty) {
                 const auto in = [&](int32_t vx, int32_t vy) {
                     return tx >= vx && tx < vx + dim_x && ty >= vy && ty < vy + dim_y;
                 };

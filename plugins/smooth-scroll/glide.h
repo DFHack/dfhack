@@ -44,18 +44,15 @@ constexpr float default_speed = 12;
 // long: the map stands still with the game, then goes on from where it was.
 constexpr uint32_t max_frame_ms = 100;
 
-// How many columns and rows the border has on each side of the view. One is enough, as the map is
-// always less than a tile behind the camera.
-constexpr int32_t border_width = 1;
-
 // Where tile n of a row starts on screen, in pixels from the start of tile 0; for a column of tiles
-// it works the same, from top to bottom. Tiles are 32 pixels at zoom 128 and grow with the zoom: at
-// zoom 192 they are 48 pixels, so tile 2 starts at 96, and tile -1, just left of the view, at -48.
+// it works the same, from top to bottom. A tile is viewport_zoom_factor / 4 pixels wide: DF's
+// normal zoom is 128, and a tile is then 32 pixels. At zoom 192 it is 48 pixels, so tile 2 starts
+// at 96, and tile -1, just left of the view, at -48.
 //
-// This is the sum DF does in update_viewport_tile. Ours must round the same way: at zoom 101 a tile
-// is 25.25 pixels, and a tile we draw next to DF's would else overlap it or leave a gap.
-inline int32_t tile_start_px(int32_t zoom, int32_t n) {
-    return zoom * 32 * n / 128;
+// This must round the same way as DF does in update_viewport_tile: at zoom 101 a tile is 25.25
+// pixels, and a tile we draw next to DF's would else overlap it or leave a gap.
+inline int32_t tile_start_px(int32_t viewport_zoom_factor, int32_t n) {
+    return viewport_zoom_factor * n / 4;
 }
 
 // Which tiles are in the border. Only their places are kept here; the caller has an array of
@@ -81,8 +78,10 @@ struct border_tiles {
 
     // Empties the border, for a view of this many columns and rows.
     void clear(int32_t view_dim_x, int32_t view_dim_y) {
-        dim_x = view_dim_x + 2 * border_width;
-        dim_y = view_dim_y + 2 * border_width;
+        // The border is one tile wide on each side of the view. That is enough, as the map is
+        // always less than a tile behind the camera.
+        dim_x = view_dim_x + 2;
+        dim_y = view_dim_y + 2;
         tile_in.assign(size_t(dim_x) * size_t(dim_y), std::nullopt);
     }
 
@@ -111,12 +110,12 @@ struct border_tiles {
     // in the border, and returns what the caller must copy for that.
     const std::vector<run> &camera_moved(tile from, tile to) {
         runs.clear();
-        const int32_t view_dim_x = dim_x - 2 * border_width, view_dim_y = dim_y - 2 * border_width;
+        const int32_t view_dim_x = dim_x - 2, view_dim_y = dim_y - 2;
         // The part of the old view that is in the new view or its border.
-        const int32_t first_x = std::max(from.x, to.x - border_width);
-        const int32_t end_x = std::min(from.x, to.x + border_width) + view_dim_x;
-        const int32_t first_y = std::max(from.y, to.y - border_width);
-        const int32_t end_y = std::min(from.y, to.y + border_width) + view_dim_y;
+        const int32_t first_x = std::max(from.x, to.x - 1);
+        const int32_t end_x = std::min(from.x, to.x + 1) + view_dim_x;
+        const int32_t first_y = std::max(from.y, to.y - 1);
+        const int32_t end_y = std::min(from.y, to.y + 1) + view_dim_y;
         const auto keep = [&](int32_t x, int32_t y, int32_t past_y) {
             while (y < past_y) {
                 const tile cell = cell_of({x, y});
@@ -296,9 +295,9 @@ struct drawn_map {
     border_tiles border;
 
     // The lag in pixels: how far from its normal place on screen the map must be drawn.
-    std::pair<int32_t, int32_t> shift_px(int32_t zoom) const {
-        const auto px = [zoom](float lag) { // a tile is zoom * 32 / 128 = zoom / 4 pixels
-            return int32_t(std::lround(lag * float(zoom) / 4));
+    std::pair<int32_t, int32_t> shift_px(int32_t viewport_zoom_factor) const {
+        const auto px = [viewport_zoom_factor](float lag) {
+            return int32_t(std::lround(lag * float(viewport_zoom_factor) / 4));
         };
         return {px(lag_x.tiles), px(lag_y.tiles)};
     }
@@ -311,13 +310,14 @@ struct drawn_map {
     // counted from the view's top left tile, belongs at (px, py), in pixels from where the map
     // starts without a shift.
     template <class Visit>
-    static void each_uncovered_tile(int32_t zoom, int32_t dim_x, int32_t dim_y, int32_t shift_x,
-                                    int32_t shift_y, Visit visit) {
-        const int32_t tile_size = std::max(tile_start_px(zoom, 1), 1);
-        const int32_t width = tile_start_px(zoom, dim_x), height = tile_start_px(zoom, dim_y);
+    static void each_uncovered_tile(int32_t viewport_zoom_factor, int32_t dim_x, int32_t dim_y,
+                                    int32_t shift_x, int32_t shift_y, Visit visit) {
+        const int32_t tile_size = std::max(tile_start_px(viewport_zoom_factor, 1), 1);
+        const int32_t width = tile_start_px(viewport_zoom_factor, dim_x);
+        const int32_t height = tile_start_px(viewport_zoom_factor, dim_y);
         const auto visit_if_visible = [&](int32_t tx, int32_t ty) {
-            const int32_t px = shift_x + tile_start_px(zoom, tx);
-            const int32_t py = shift_y + tile_start_px(zoom, ty);
+            const int32_t px = shift_x + tile_start_px(viewport_zoom_factor, tx);
+            const int32_t py = shift_y + tile_start_px(viewport_zoom_factor, ty);
             if (px + tile_size > 0 && px < width && py + tile_size > 0 && py < height)
                 visit(tx, ty, px, py);
         };
@@ -340,12 +340,13 @@ struct drawn_map {
     // (10, 10) to (11, 11) with a view of 20 by 20. Column 10 and row 10 still show at the left and
     // the top of the screen, down to tile (10, 30) and across to tile (30, 10). The last view ended
     // at column 29 and row 29, so it had neither of those two.
-    std::vector<border_tiles::tile> unknown_tiles(int32_t zoom, border_tiles::tile last,
+    std::vector<border_tiles::tile> unknown_tiles(int32_t viewport_zoom_factor,
+                                                  border_tiles::tile last,
                                                   border_tiles::tile camera, int32_t dim_x,
                                                   int32_t dim_y) const {
         std::vector<border_tiles::tile> unknown;
-        const auto [shift_x, shift_y] = shift_px(zoom);
-        each_uncovered_tile(zoom, dim_x, dim_y, shift_x, shift_y,
+        const auto [shift_x, shift_y] = shift_px(viewport_zoom_factor);
+        each_uncovered_tile(viewport_zoom_factor, dim_x, dim_y, shift_x, shift_y,
                             [&](int32_t tx, int32_t ty, int32_t, int32_t) {
             const border_tiles::tile t = {camera.x + tx, camera.y + ty};
             const bool in_last_view = t.x >= last.x && t.x < last.x + dim_x &&

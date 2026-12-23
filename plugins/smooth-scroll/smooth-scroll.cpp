@@ -169,14 +169,14 @@ bool scrolled = false; // a held key moved the map for the fill under way
 struct latest_fill {
     bool valid = false;
     int32_t x = 0, y = 0, z = 0; // the camera's corner
-    int32_t zoom = 0, dim_x = 0, dim_y = 0;
+    int32_t viewport_zoom_factor = 0, dim_x = 0, dim_y = 0;
     uint32_t ms = 0;                 // when
     const void *buf = nullptr;       // the main viewport's array it went into
     std::array<bool, slots> drawn{}; // the viewports DF drew
 
     bool on_level(int32_t level) const { return valid && z == level; }
     bool same_size(int32_t zoom_now, const df::graphic_viewportst *main) const {
-        return zoom_now == zoom && main->dim_x == dim_x && main->dim_y == dim_y;
+        return zoom_now == viewport_zoom_factor && main->dim_x == dim_x && main->dim_y == dim_y;
     }
 } fill;
 // The origin as DF set it, while the shifted one is kept for update_all's draws over the map.
@@ -247,8 +247,10 @@ int slot_of(const df::graphic_viewportst *vp) {
 
 // How far the map is drawn from its place now, in pixels. DF applies a zoom or resize after the
 // fill: until the next fill the map is drawn as is. Call with mtx held.
-std::pair<int32_t, int32_t> shift_now(int32_t zoom) {
-    return fill.same_size(zoom, gps->main_viewport) ? map.shift_px(zoom) : std::make_pair(0, 0);
+std::pair<int32_t, int32_t> shift_now(int32_t viewport_zoom_factor) {
+    return fill.same_size(viewport_zoom_factor, gps->main_viewport)
+               ? map.shift_px(viewport_zoom_factor)
+               : std::make_pair(0, 0);
 }
 
 // Runs on the simulation thread just before fort mode fills the viewport arrays. DF draws
@@ -329,10 +331,10 @@ template <class DfFill> void fill_corners(DfFill df_fill) {
     std::vector<smooth_scroll::border_tiles::tile> corners;
     {
         std::lock_guard<std::mutex> lock(mtx);
-        if (!gps->main_viewport || !fill.same_size(fill.zoom, gps->main_viewport))
+        if (!gps->main_viewport || !fill.same_size(fill.viewport_zoom_factor, gps->main_viewport))
             return;
-        corners = map.unknown_tiles(fill.zoom, {fill.x, fill.y}, {*window_x, *window_y},
-                                    fill.dim_x, fill.dim_y);
+        corners = map.unknown_tiles(fill.viewport_zoom_factor, {fill.x, fill.y},
+                                    {*window_x, *window_y}, fill.dim_x, fill.dim_y);
     }
     for (const auto &tile : corners)
         fill_outside_view(tile.x, tile.y, df_fill);
@@ -371,7 +373,7 @@ void after_fill() {
     fill.x = x;
     fill.y = y;
     fill.z = *window_z;
-    fill.zoom = r->viewport_zoom_factor;
+    fill.viewport_zoom_factor = r->viewport_zoom_factor;
     fill.dim_x = main->dim_x;
     fill.dim_y = main->dim_y;
     fill.ms = now;
@@ -395,13 +397,15 @@ public:
         if (gps->mouse_x >= gps->dimx - 24 && gps->mouse_y < 16)
             return;
         std::lock_guard<std::mutex> lock(mtx);
-        const int32_t zoom = gps->viewport_zoom_factor;
-        const auto [sx, sy] = shift_now(zoom);
+        const int32_t viewport_zoom_factor = gps->viewport_zoom_factor;
+        const auto [sx, sy] = shift_now(viewport_zoom_factor);
+        const int32_t width = tile_start_px(viewport_zoom_factor, main->dim_x);
+        const int32_t height = tile_start_px(viewport_zoom_factor, main->dim_y);
         // Kept over the arrays: a negative place means no mouse.
         if (sx)
-            to_x = std::clamp(x - sx, 0, std::max(tile_start_px(zoom, main->dim_x) - 1, x));
+            to_x = std::clamp(x - sx, 0, std::max(width - 1, x));
         if (sy)
-            to_y = std::clamp(y - sy, 0, std::max(tile_start_px(zoom, main->dim_y) - 1, y));
+            to_y = std::clamp(y - sy, 0, std::max(height - 1, y));
         gps->precise_mouse_x = to_x;
         gps->precise_mouse_y = to_y;
     }
@@ -533,16 +537,15 @@ struct renderer_hook : df::renderer_2d_base {
 
         shift_origin(this, sx, sy);
         INTERPOSE_NEXT(update_full_viewport)(vp);
-        const int32_t zoom = viewport_zoom_factor;
         auto &border_vp = border_viewports[size_t(slot)].vp;
-        map.each_uncovered_tile(zoom, vp->dim_x, vp->dim_y, sx, sy,
+        map.each_uncovered_tile(viewport_zoom_factor, vp->dim_x, vp->dim_y, sx, sy,
                                 [&](int32_t tx, int32_t ty, int32_t px, int32_t py) {
             const auto cell = map.border.find({fill.x + tx, fill.y + ty});
             if (!cell)
                 return;
             // update_viewport_tile draws tile n at origin + tile_start_px(n).
-            origin_x = kept_x + px - tile_start_px(zoom, cell->x);
-            origin_y = kept_y + py - tile_start_px(zoom, cell->y);
+            origin_x = kept_x + px - tile_start_px(viewport_zoom_factor, cell->x);
+            origin_y = kept_y + py - tile_start_px(viewport_zoom_factor, cell->y);
             update_viewport_tile(&border_vp, cell->x, cell->y);
         });
         origin_x = kept_x + sx;

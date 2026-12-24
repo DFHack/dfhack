@@ -27,9 +27,10 @@ struct cameras {
     int32_t zoom = 32;
     int missing_filled = 0;
 
-    cameras() { border.reset(dim_x, dim_y); }
     static int32_t number(int32_t tx, int32_t ty) { return (tx + 500) * 1000 + ty + 500; }
     df::coord2d df_camera() const { return df::coord2d(df_x, df_y); }
+    static df_view view_at(int32_t x, int32_t y) { return {df::coord2d(x, y), dim_x, dim_y}; }
+    df_view view() const { return view_at(df_x, df_y); }
     float virtual_x() const { return float(df_x) - virtual_camera.x_axis.tiles_behind; }
     void frame(float vx, float vy, uint32_t ms) {
         const int32_t px = df_x, py = df_y;
@@ -45,18 +46,18 @@ struct cameras {
     }
     // As the plugin does, before the tiles that left df_view are copied.
     void fill_missing_tiles(int32_t from_x, int32_t from_y) {
-        const auto missing = border.missing_tiles(virtual_camera.shift_px(zoom),
-                                                  df::coord2d(from_x, from_y), df_camera());
+        const auto missing =
+            border.missing_tiles(virtual_camera.shift_px(zoom), view_at(from_x, from_y), view());
         assert(missing.size() <= size_t(std::abs(df_x - from_x) + std::abs(df_y - from_y)));
         for (const auto &t : missing)
             border.graphics[t] = number(t.x, t.y);
         missing_filled += int(missing.size());
     }
     void update_border(int32_t from_x, int32_t from_y) {
-        const df::coord2d old_df_camera(from_x, from_y);
-        border.update_graphics(old_df_camera, df_camera(), [&](df::coord2d tile) {
+        const df_view old_df_view = view_at(from_x, from_y);
+        border.update_graphics(old_df_view, view(), [&](df::coord2d tile) {
             // DF's arrays have no other tiles.
-            assert(border.in_df_view(old_df_camera, tile));
+            assert(old_df_view.contains(tile));
             return number(tile.x, tile.y);
         });
     }
@@ -81,7 +82,7 @@ struct cameras {
                 if (px > -t && px < w && py > -t && py < h)
                     mark(px, py);
             }
-        border.each_uncovered_tile(df_camera(), shift, [&](df::coord2d tile) {
+        view().each_uncovered_tile(shift, [&](df::coord2d tile) {
             mark(shift.x + tile_start_px(zoom, tile.x - df_x),
                  shift.y + tile_start_px(zoom, tile.y - df_y));
             assert(border.graphics.at(tile) == number(tile.x, tile.y));
@@ -263,8 +264,7 @@ void test_border_after_any_move() {
         // Only tiles next to df_view.
         for (const auto &[tile, graphics] : s.border.graphics)
             assert(tile.x >= s.df_x - 1 && tile.x <= s.df_x + dim_x && tile.y >= s.df_y - 1 &&
-                   tile.y <= s.df_y + dim_y &&
-                   !s.border.in_df_view(s.df_camera(), tile));
+                   tile.y <= s.df_y + dim_y && !s.view().contains(tile));
         for (int32_t tx = s.df_x - 1; tx < s.df_x + dim_x + 1; ++tx)
             for (int32_t ty = s.df_y - 1; ty < s.df_y + dim_y + 1; ++ty) {
                 const auto in = [&](int32_t vx, int32_t vy) {
@@ -276,15 +276,6 @@ void test_border_after_any_move() {
                 assert(!known || found->second == cameras::number(tx, ty));
             }
     }
-}
-
-// Nothing is left of a border that is reset.
-void test_border_reset() {
-    cameras s;
-    s.frame(0.025f, 0, 20);
-    assert(!s.border.graphics.empty());
-    s.border.reset(dim_x, dim_y);
-    assert(s.border.graphics.empty());
 }
 
 // The border is kept while the virtual camera is behind, and emptied when it has caught up.
@@ -508,7 +499,6 @@ int main() {
     test_diagonal();
     test_zigzag();
     test_border_after_any_move();
-    test_border_reset();
     test_border_at_rest();
     test_shift();
     test_minimap();

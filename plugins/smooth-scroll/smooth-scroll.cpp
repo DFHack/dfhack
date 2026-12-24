@@ -171,16 +171,17 @@ int32_t z_before_fill = 0;         // and its level
 // DF's latest fill of the viewport arrays.
 struct latest_fill {
     bool valid = false;
-    df::coord2d df_camera;
+    smooth_scroll::df_view df_view;
     int32_t z = 0;
-    int32_t viewport_zoom_factor = 0, dim_x = 0, dim_y = 0;
+    int32_t viewport_zoom_factor = 0;
     uint32_t ms = 0;                 // when
     const void *buf = nullptr;       // the main viewport's array it went into
     std::array<bool, slots> drawn{}; // the viewports DF drew
 
     bool on_level(int32_t level) const { return valid && z == level; }
     bool same_size(int32_t zoom_now, const df::graphic_viewportst *main) const {
-        return zoom_now == viewport_zoom_factor && main->dim_x == dim_x && main->dim_y == dim_y;
+        return zoom_now == viewport_zoom_factor && main->dim_x == df_view.dim_x &&
+               main->dim_y == df_view.dim_y;
     }
 } last_fill;
 // The origin as DF set it, while the renderer has the shifted one; empty when it is not shifted.
@@ -201,6 +202,9 @@ bool active() {
 }
 
 df::coord2d df_camera_now() { return df::coord2d(*window_x, *window_y); }
+smooth_scroll::df_view df_view_now() {
+    return {df_camera_now(), gps->main_viewport->dim_x, gps->main_viewport->dim_y};
+}
 
 df::graphic_viewportst *vp_in(size_t s) {
     return s == 0 ? gps->main_viewport : gps->lower_viewport[s - 1];
@@ -267,7 +271,7 @@ void before_fill() {
     const df::coord2d old_df_camera = df_camera_now();
     const df::graphic_viewportst *main = gps->main_viewport;
     DFHack::Coord2d<float> velocity(0, 0); // how fast the held keys scroll, in tiles per ms
-    if (!last_fill.on_level(*window_z) || old_df_camera != last_fill.df_camera) {
+    if (!last_fill.on_level(*window_z) || old_df_camera != last_fill.df_view.df_camera) {
         // Something else moved DF's camera: show that place first. The keys wait a frame.
         virtual_camera.jump_to_df_camera();
     } else {
@@ -343,7 +347,7 @@ template <class DfFill> void fill_missing_tiles(DfFill df_fill) {
             !last_fill.same_size(last_fill.viewport_zoom_factor, gps->main_viewport))
             return;
         missing = border.missing_tiles(virtual_camera.shift_px(last_fill.viewport_zoom_factor),
-                                       last_fill.df_camera, df_camera_now());
+                                       last_fill.df_view, df_view_now());
     }
     for (const auto &tile : missing)
         fill_missing_tile(tile.x, tile.y, df_fill);
@@ -358,26 +362,25 @@ void after_fill() {
 
     std::lock_guard<std::mutex> lock(mtx);
     const uint32_t now = now_ms();
-    const df::coord2d df_camera = df_camera_now();
-    const bool moved_during_fill = df_camera != df_camera_before_fill || *window_z != z_before_fill;
+    const auto df_view = df_view_now();
+    const bool moved_during_fill =
+        df_view.df_camera != df_camera_before_fill || *window_z != z_before_fill;
     // The _old arrays hold the previous fill only if DF swapped once since then.
     const bool last_fill_usable = last_fill.on_level(*window_z) &&
                                   last_fill.same_size(r->viewport_zoom_factor, main) &&
                                   main->screentexpos_old == last_fill.buf &&
                                   now - last_fill.ms < stale_ms;
-    if (!last_fill_usable) {
+    if (!last_fill_usable || moved_during_fill) {
+        // The level or the zoom changed, say, or something else moved DF's camera during the fill.
+        // How far behind it we are and the border are then for another place. With both cameras
+        // together the border is emptied below.
         virtual_camera.jump_to_df_camera();
-        border.reset(main->dim_x, main->dim_y);
-    } else if (moved_during_fill) {
-        // Something else moved DF's camera during the fill, so how far behind it we are and the
-        // border are for another place. With both cameras together the border is emptied below.
-        virtual_camera.jump_to_df_camera();
-    } else if (scrolled && df_camera != last_fill.df_camera) {
-        border.update_graphics(last_fill.df_camera, df_camera, [](df::coord2d tile) {
+    } else if (scrolled && df_view.df_camera != last_fill.df_view.df_camera) {
+        border.update_graphics(last_fill.df_view, df_view, [](df::coord2d tile) {
             tile_graphics graphics;
             for (size_t s = 0; s < slots; ++s)
                 if (last_fill.drawn[s] && drawn_vp(s)) // else its _old arrays hold other tiles
-                    graphics[s] = read_old_tile(drawn_vp(s), tile - last_fill.df_camera);
+                    graphics[s] = read_old_tile(drawn_vp(s), tile - last_fill.df_view.df_camera);
             return graphics;
         });
     }
@@ -387,11 +390,9 @@ void after_fill() {
     for (size_t s = 0; s < slots; ++s)
         last_fill.drawn[s] = drawn_vp(s) != nullptr;
     last_fill.valid = !moved_during_fill; // DF may have filled the arrays before or after that move
-    last_fill.df_camera = df_camera;
+    last_fill.df_view = df_view;
     last_fill.z = *window_z;
     last_fill.viewport_zoom_factor = r->viewport_zoom_factor;
-    last_fill.dim_x = main->dim_x;
-    last_fill.dim_y = main->dim_y;
     last_fill.ms = now;
     last_fill.buf = main->screentexpos;
 }
@@ -555,12 +556,12 @@ struct renderer_hook : df::renderer_2d_base {
         INTERPOSE_NEXT(update_full_viewport)(vp);
         df::graphic_viewportst one_tile;
         one_tile.flag = vp->flag; // whether DF shows water and magma depths as numbers
-        border.each_uncovered_tile(last_fill.df_camera, shift, [&](df::coord2d tile) {
+        last_fill.df_view.each_uncovered_tile(shift, [&](df::coord2d tile) {
             const auto found = border.graphics.find(tile);
             if (found == border.graphics.end())
                 return;
             point_viewport_at(found->second[size_t(slot)], one_tile);
-            const df::coord2d place = tile - last_fill.df_camera;
+            const df::coord2d place = tile - last_fill.df_view.df_camera;
             origin_x = shifted_x + tile_start_px(viewport_zoom_factor, place.x);
             origin_y = shifted_y + tile_start_px(viewport_zoom_factor, place.y);
             update_viewport_tile(&one_tile, 0, 0);

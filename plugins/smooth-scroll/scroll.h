@@ -36,8 +36,8 @@
 //
 // In this file:
 //   tile_start_px   where a tile starts on screen
-//   border_tiles    the graphics of the tiles in the border, and which tiles are uncovered or
-//                   missing
+//   df_view         which tiles are in it, in its border, or uncovered
+//   border_tiles    the graphics of the tiles in the border, and which tiles are missing
 //   held_keys       in which directions the player is scrolling now
 //   virtual_camera  where the virtual camera is, and how it scrolls and catches up
 //   minimap_redraw  when to have DF redraw the minimap during a scroll
@@ -74,87 +74,81 @@ inline int32_t tile_start_px(int32_t viewport_zoom_factor, int32_t n) {
     return viewport_zoom_factor * n / 4;
 }
 
-// The border: which tiles are in it, and the graphics of each. A tile's graphics are the values
-// that DF draws it from: its floor, item, creature and so on. Graphics is the type that holds them:
-// tile_graphics in smooth-scroll.cpp, just a number in the unit test.
+// A df_view: which part of the map DF's camera sees from one place.
+struct df_view {
+    df::coord2d df_camera;
+    int32_t dim_x = 0, dim_y = 0; // how many columns and rows of tiles it has
+
+    bool contains(df::coord2d tile) const {
+        return tile.x >= df_camera.x && tile.x < df_camera.x + dim_x &&
+               tile.y >= df_camera.y && tile.y < df_camera.y + dim_y;
+    }
+
+    // Whether a map tile is in the border: exactly one tile outside this view, corners included.
+    bool in_border(df::coord2d tile) const {
+        return !contains(tile) &&
+               tile.x >= df_camera.x - 1 && tile.x <= df_camera.x + dim_x &&
+               tile.y >= df_camera.y - 1 && tile.y <= df_camera.y + dim_y;
+    }
+
+    // Calls visit(tile) for each map tile in the border.
+    template <class Visit> void each_border_tile(Visit visit) const {
+        for (int32_t x = -1; x <= dim_x; ++x) {
+            visit(df_camera + df::coord2d(x, -1));
+            visit(df_camera + df::coord2d(x, dim_y));
+        }
+        for (int32_t y = 0; y < dim_y; ++y) {
+            visit(df_camera + df::coord2d(-1, y));
+            visit(df_camera + df::coord2d(dim_x, y));
+        }
+    }
+
+    // Calls visit(tile) for each uncovered map tile while DF's picture of this view is drawn
+    // shifted by this many pixels: those on the left if it is shifted right, and so on. If the
+    // shift is a whole tile, some of them are just off the screen.
+    template <class Visit>
+    void each_uncovered_tile(DFHack::Coord2d<int32_t> shift, Visit visit) const {
+        const int32_t column = shift.x > 0 ? -1 : dim_x;
+        const int32_t row = shift.y > 0 ? -1 : dim_y;
+        if (shift.x)
+            for (int32_t y = 0; y < dim_y; ++y)
+                visit(df_camera + df::coord2d(column, y));
+        if (shift.y)
+            for (int32_t x = 0; x < dim_x; ++x)
+                visit(df_camera + df::coord2d(x, row));
+        if (shift.x && shift.y)
+            visit(df_camera + df::coord2d(column, row));
+    }
+};
+
+// The graphics of the tiles in the border. A tile's graphics are the values that DF draws it from:
+// its floor, item, creature and so on. Graphics is the type that holds them: tile_graphics in
+// smooth-scroll.cpp, just a number in the unit test.
 template <class Graphics> struct border_tiles {
     // DFHack has no std::hash for a coord2d, but calling one gives its hash.
     struct tile_hash {
         size_t operator()(df::coord2d tile) const { return tile(); }
     };
 
-    int32_t view_dim_x = 0, view_dim_y = 0;
     std::unordered_map<df::coord2d, Graphics, tile_hash> graphics;
 
-    // Empties the border, for a df_view of this many columns and rows. Emptying matters when the
-    // level changes: the same x and y is then another tile, and the old graphics must not be used.
-    void reset(int32_t dim_x, int32_t dim_y) {
-        view_dim_x = dim_x;
-        view_dim_y = dim_y;
-        graphics.clear();
-    }
-
-    // Whether DF's camera, when it is at df_camera, sees this map tile.
-    bool in_df_view(df::coord2d df_camera, df::coord2d tile) const {
-        return tile.x >= df_camera.x && tile.x < df_camera.x + view_dim_x &&
-               tile.y >= df_camera.y && tile.y < df_camera.y + view_dim_y;
-    }
-
-    // Whether a map tile is exactly one tile outside that df_view, corners included. These are the
-    // tiles of the border.
-    bool around_df_view(df::coord2d df_camera, df::coord2d tile) const {
-        return !in_df_view(df_camera, tile) &&
-               tile.x >= df_camera.x - 1 && tile.x <= df_camera.x + view_dim_x &&
-               tile.y >= df_camera.y - 1 && tile.y <= df_camera.y + view_dim_y;
-    }
-
-    // Calls visit(tile) for each tile of that df_view's border, also if we have no graphics of it.
-    template <class Visit> void each_df_view_border_tile(df::coord2d df_camera, Visit visit) const {
-        for (int32_t x = -1; x <= view_dim_x; ++x) {
-            visit(df_camera + df::coord2d(x, -1));
-            visit(df_camera + df::coord2d(x, view_dim_y));
-        }
-        for (int32_t y = 0; y < view_dim_y; ++y) {
-            visit(df_camera + df::coord2d(-1, y));
-            visit(df_camera + df::coord2d(view_dim_x, y));
-        }
-    }
-
-    // Updates the graphics after DF's camera moved: removes those of tiles that are not around the
-    // new df_view, and adds those of tiles that are and that were in the old df_view.
-    // copy(tile) must return the graphics of a map tile that was in the old df_view.
+    // Updates the graphics after DF's camera moved: removes those of tiles that are not in the
+    // new view's border, and adds those of tiles that are and that were in the old view.
+    // copy(tile) must return the graphics of a map tile that was in the old view.
     template <class Copy>
-    void update_graphics(df::coord2d old_df_camera, df::coord2d new_df_camera, Copy copy) {
+    void update_graphics(const df_view &old_df_view, const df_view &new_df_view, Copy copy) {
         std::erase_if(graphics, [&](const auto &entry) {
             const auto &[tile, its_graphics] = entry;
-            return !around_df_view(new_df_camera, tile);
+            return !new_df_view.in_border(tile);
         });
-        each_df_view_border_tile(new_df_camera, [&](df::coord2d tile) {
-            if (in_df_view(old_df_camera, tile))
+        new_df_view.each_border_tile([&](df::coord2d tile) {
+            if (old_df_view.contains(tile))
                 graphics[tile] = copy(tile);
         });
     }
 
-    // Calls visit(tile) for each uncovered map tile while DF's camera is at df_camera and its
-    // picture is drawn shifted by this many pixels: those on the left if it is shifted right, and
-    // so on. If the shift is a whole tile, some of them are just off the screen.
-    template <class Visit>
-    void each_uncovered_tile(df::coord2d df_camera, DFHack::Coord2d<int32_t> shift,
-                             Visit visit) const {
-        const int32_t column = shift.x > 0 ? -1 : view_dim_x;
-        const int32_t row = shift.y > 0 ? -1 : view_dim_y;
-        if (shift.x)
-            for (int32_t y = 0; y < view_dim_y; ++y)
-                visit(df_camera + df::coord2d(column, y));
-        if (shift.y)
-            for (int32_t x = 0; x < view_dim_x; ++x)
-                visit(df_camera + df::coord2d(x, row));
-        if (shift.x && shift.y)
-            visit(df_camera + df::coord2d(column, row));
-    }
-
-    // The uncovered tiles that we have no graphics of: they are not in the border, nor were they in
-    // the old df_view (what leaves it goes in the border).
+    // The uncovered tiles that we have no graphics of, and that were not in the old df_view either
+    // (update_graphics copies the graphics of those that were).
     //
     // A diagonal scroll has such tiles: one for each tile it moves along x and one for each along
     // y. Say DF's camera goes from (10, 10) to (11, 11), and df_view is 20 by 20. Column 10
@@ -164,13 +158,13 @@ template <class Graphics> struct border_tiles {
     // axis, or if it moves more than a whole df_view in one frame.
     //
     // shift is as in each_uncovered_tile. The caller gets the graphics of these tiles and adds them
-    // to the border.
+    // to graphics.
     std::vector<df::coord2d> missing_tiles(DFHack::Coord2d<int32_t> shift,
-                                           df::coord2d old_df_camera,
-                                           df::coord2d new_df_camera) const {
+                                           const df_view &old_df_view,
+                                           const df_view &new_df_view) const {
         std::vector<df::coord2d> missing;
-        each_uncovered_tile(new_df_camera, shift, [&](df::coord2d tile) {
-            if (!in_df_view(old_df_camera, tile) && !graphics.contains(tile))
+        new_df_view.each_uncovered_tile(shift, [&](df::coord2d tile) {
+            if (!old_df_view.contains(tile) && !graphics.contains(tile))
                 missing.push_back(tile);
         });
         return missing;

@@ -471,7 +471,7 @@ int32_t key_step(const camera_key &k) {
 // returns whether to undo that move, so that before_fill moves the map instead. Call with
 // key_mtx held.
 bool take_over_key(const camera_key &k, int32_t moved) {
-    if (!moved) { // DF ignored the key (a menu took it): the map stops too
+    if (!moved) { // a menu took the key, or the map ends here: the map stops too
         held.stop_scroll(k.dir);
         return false;
     }

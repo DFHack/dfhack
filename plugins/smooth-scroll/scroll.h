@@ -130,11 +130,10 @@ enum direction { up, down, left, right };
 constexpr size_t scancode_a = 4, scancode_d = 7, scancode_s = 22, scancode_w = 26;
 constexpr size_t first_modifier = 224, last_modifier = 231; // Ctrl, Shift, Alt, GUI
 
-// In which directions the player is scrolling, and for how long. DF tells us that a camera key
-// was pressed ("scroll left") but not when it is let go, and SDL tells us which keys on the
-// keyboard go down and up but not what they are for. So this matches the two: when DF scrolls
-// left, the key for left is the one that did so before, or else the one pressed last. The map
-// then scrolls left until that key is up.
+// In which directions the player is scrolling. DF tells us that a camera key was pressed ("scroll
+// left") but not when it is let go, and SDL tells us which keys on the keyboard go down and up but
+// not what they are for. So this matches the two: when DF scrolls left, the key for left is the one
+// that did so before, or else the one pressed last. The map then scrolls left until that key is up.
 struct held_keys {
     // DF may get to a short tap only after the key is up again. So that the tap still scrolls, a
     // key can be matched for this many frames after it was let go.
@@ -154,14 +153,14 @@ struct held_keys {
     std::array<physical_key, 512> keyboard{}; // by scancode
     std::array<scroll_key, 4> scroll_keys{};  // by direction
     // The key we expect to scroll in each direction, to pick the right one when several are down.
-    // At first these are DF's default keys. If the player uses other keys, we learn each one the
-    // first time it scrolls the map with no other key down.
+    // At first these are DF's default keys. If the player uses another key, we learn it when it
+    // scrolls the map with no other key down.
     std::array<size_t, 4> learned_codes{scancode_w, scancode_s, scancode_a, scancode_d};
     uint32_t press_count = 0; // gives each press its number
 
     // Call when a key on the keyboard goes down or up. DF never says that a key was let go, so this
     // is how we know when to stop scrolling. The press numbers tell which key was pressed last:
-    // that is most likely the one DF scrolls for. SDL reports a key that is held down again and
+    // that is most likely the one DF scrolls for. While a key is held, SDL reports it again and
     // again; only the first report is a press.
     void key_event(size_t code, bool is_down) {
         if (code == 0 || code >= keyboard.size()) // 0: a key SDL cannot name
@@ -196,7 +195,8 @@ struct held_keys {
         return key.code != 0;
     }
 
-    // DF got the camera key for dir but did not move the camera (a menu used the key, say).
+    // DF got the camera key for dir but did not move the camera: a menu used the key, or the map
+    // ends there.
     void stop_scroll(direction dir) { scroll_keys[dir] = {}; }
 
     // How the held keys move the map along one axis, as a factor for the scroll speed: 1 is
@@ -219,8 +219,8 @@ private:
         return keyboard[code].press_number && !modifier && !taken;
     }
 
-    // The key that scrolls in dir: the one learned before if it is down, else the one pressed
-    // last; 0 if there is none. Learns the key only if it is the one key down that it can be.
+    // The key that scrolls in dir: the one we expect if it is down, else the one pressed last; 0 if
+    // there is none. Learns the key only if no other key is down.
     size_t find_key_for(direction dir) {
         if (could_be_camera_key(learned_codes[dir]))
             return learned_codes[dir];
@@ -233,7 +233,9 @@ private:
             if (keyboard[code].press_number > keyboard[latest].press_number)
                 latest = code;
         }
-        if (candidates == 1)
+        const bool scrolling = std::any_of(scroll_keys.begin(), scroll_keys.end(),
+                                           [](const auto &key) { return key.code != 0; });
+        if (candidates == 1 && !scrolling)
             learned_codes[dir] = latest;
         return latest;
     }

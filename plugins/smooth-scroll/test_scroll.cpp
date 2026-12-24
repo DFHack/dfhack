@@ -362,6 +362,72 @@ void test_keys() {
         }
 }
 
+// DF's default keys are known from the start, also when another key was pressed after them.
+void test_default_keys() {
+    constexpr size_t w = 26, s = 22, a = 4, d = 7, b = 5;
+    for (const auto &[code, dir] : {std::pair{w, up}, {s, down}, {a, left}, {d, right}}) {
+        held_keys h;
+        h.key_event(code, true);
+        h.key_event(b, true);
+        assert(h.start_scroll(dir, false) && h.scroll_keys[dir].code == code);
+    }
+}
+
+// A held key scrolls for as long as it is down. It stops when a menu takes the key, and goes on
+// when DF scrolls again.
+void test_held_for_long() {
+    constexpr size_t w = 26, s = 22;
+    held_keys h;
+    h.key_event(w, true);
+    for (const bool fast : {true, false}) { // with Shift, then without
+        assert(h.start_scroll(up, fast) && h.speed_factor(up, down) == (fast ? -2 : -1));
+        for (int i = 0; i < 100; ++i)
+            h.next_frame();
+        assert(h.speed_factor(up, down) == (fast ? -2 : -1));
+    }
+    h.stop_scroll(up);
+    assert(h.speed_factor(up, down) == 0);
+    assert(h.start_scroll(up, false) && h.speed_factor(up, down) == -1);
+    h.key_event(s, true);
+    assert(h.start_scroll(down, false) && h.speed_factor(up, down) == 0); // opposite keys
+}
+
+// Keys that are not DF's default ones: the one pressed last counts, and it is learned only if it
+// was the only key down.
+void test_rebound_keys() {
+    constexpr size_t w = 26, d = 7, v = 25, arrow_up = 82, arrow_right = 79;
+    held_keys h;
+    h.key_event(v, true); // some other key is held all along
+    h.key_event(arrow_up, true);
+    h.key_event(v, true); // SDL reports it again: that is not a press
+    assert(h.start_scroll(up, false) && h.scroll_keys[up].code == arrow_up);
+    assert(h.learned_codes[up] == w);
+
+    h = {};
+    h.key_event(arrow_right, true);
+    h.key_event(arrow_up, true); // before DF handles the first one
+    assert(h.start_scroll(right, false) && h.start_scroll(up, false));
+    assert(h.learned_codes[right] == d && h.learned_codes[up] == w);
+}
+
+// A key that is let go still counts for 4 frames, but no longer. Ctrl, Shift and Alt never do.
+void test_keys_that_count() {
+    constexpr size_t w = 26;
+    held_keys h;
+    for (const int frames : {5, 4}) { // two taps: DF gets to the first one too late
+        h.key_event(w, true);
+        h.key_event(w, false);
+        for (int i = 0; i < frames; ++i)
+            h.next_frame();
+        assert(h.start_scroll(up, false) == (frames == 4));
+    }
+    for (size_t modifier = 224; modifier <= 231; ++modifier) {
+        h = {};
+        h.key_event(modifier, true);
+        assert(!h.start_scroll(up, false));
+    }
+}
+
 } // namespace
 
 int main() {
@@ -379,5 +445,9 @@ int main() {
     test_shift();
     test_minimap();
     test_keys();
+    test_default_keys();
+    test_held_for_long();
+    test_rebound_keys();
+    test_keys_that_count();
     return 0;
 }

@@ -100,15 +100,15 @@ template <class Graphics> struct border_tiles {
                tile.y >= df_camera.y && tile.y < df_camera.y + view_dim_y;
     }
 
-    // Whether a map tile belongs in the border of that df_view: exactly one tile outside it,
-    // corners included.
-    bool belongs_in_border(df::coord2d df_camera, df::coord2d tile) const {
+    // Whether a map tile is exactly one tile outside that df_view, corners included. These are the
+    // tiles of the border.
+    bool around_df_view(df::coord2d df_camera, df::coord2d tile) const {
         return !in_df_view(df_camera, tile) &&
                tile.x >= df_camera.x - 1 && tile.x <= df_camera.x + view_dim_x &&
                tile.y >= df_camera.y - 1 && tile.y <= df_camera.y + view_dim_y;
     }
 
-    // Calls visit(tile) for each map tile that belongs in the border of that df_view.
+    // Calls visit(tile) for each map tile that is around that df_view.
     template <class Visit> void each_tile_around_df_view(df::coord2d df_camera, Visit visit) const {
         for (int32_t x = -1; x <= view_dim_x; ++x) {
             visit(df_camera + df::coord2d(x, -1));
@@ -120,14 +120,14 @@ template <class Graphics> struct border_tiles {
         }
     }
 
-    // DF's camera moved. Removes the tiles that do not belong in the border of the new df_view,
-    // and adds those that do and that were in the old df_view.
+    // DF's camera moved. Removes the tiles that are not around the new df_view, and adds those that
+    // are and that were in the old df_view.
     // copy(tile) must return the graphics of a map tile that was in the old df_view.
     template <class Copy>
     void df_camera_moved(df::coord2d old_df_camera, df::coord2d new_df_camera, Copy copy) {
         std::erase_if(graphics, [&](const auto &entry) {
             const auto &[tile, its_graphics] = entry;
-            return !belongs_in_border(new_df_camera, tile);
+            return !around_df_view(new_df_camera, tile);
         });
         each_tile_around_df_view(new_df_camera, [&](df::coord2d tile) {
             if (in_df_view(old_df_camera, tile))

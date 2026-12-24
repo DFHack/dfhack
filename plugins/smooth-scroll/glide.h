@@ -18,7 +18,7 @@
 //
 // In this file:
 //   tile_start_px   where a tile starts on screen
-//   border_tiles    the pictures of the tiles in the border
+//   border_tiles    the graphics of the tiles in the border
 //   held_keys       in which directions the player is scrolling now
 //   map_lag         how far the map is behind the camera along x or y, and catching up
 //   drawn_map       the map as drawn on screen: its lag along x and y, and its border
@@ -69,23 +69,24 @@ template <class Visit> void each_tile_around_view(int32_t dim_x, int32_t dim_y, 
     }
 }
 
-// The border: which tiles are in it, and a picture of each. Picture is the type that holds what a
-// tile looked like: tile_picture in smooth-scroll.cpp, just a number in the unit test.
-template <class Picture> struct border_tiles {
+// The border: which tiles are in it, and the graphics of each. A tile's graphics are the values
+// that DF draws it from: its floor, item, creature and so on. Graphics is the type that holds them:
+// tile_graphics in smooth-scroll.cpp, just a number in the unit test.
+template <class Graphics> struct border_tiles {
     // DFHack has no std::hash for a coord2d, but calling one gives its hash.
     struct tile_hash {
         size_t operator()(df::coord2d tile) const { return tile(); }
     };
 
     int32_t view_dim_x = 0, view_dim_y = 0;
-    std::unordered_map<df::coord2d, Picture, tile_hash> pictures;
+    std::unordered_map<df::coord2d, Graphics, tile_hash> graphics;
 
     // Empties the border, for a view of this many columns and rows. Emptying matters when the level
-    // changes: the same x and y is then another tile, and the old picture must not be used.
+    // changes: the same x and y is then another tile, and the old graphics must not be used.
     void reset(int32_t dim_x, int32_t dim_y) {
         view_dim_x = dim_x;
         view_dim_y = dim_y;
-        pictures.clear();
+        graphics.clear();
     }
 
     // Whether a map tile is in the view that has this top left tile.
@@ -96,12 +97,12 @@ template <class Picture> struct border_tiles {
 
     // The camera moved: the top left tile of the view was old_view and is now new_view. Removes the
     // tiles that are not next to the new view, and adds those next to it that were in the old view.
-    // copy(view_index) must return the picture of the tile that was at that index in the old view.
+    // copy(view_index) must return the graphics of the tile that was at that index in the old view.
     // DF's arrays go column by column, each from top to bottom: in a view of 20 by 20 tiles, the
     // tile at x 2 and y 3 is at 2 * 20 + 3 = 43.
     template <class Copy>
     void camera_moved(df::coord2d old_view, df::coord2d new_view, Copy copy) {
-        std::erase_if(pictures, [&](const auto &entry) {
+        std::erase_if(graphics, [&](const auto &entry) {
             const df::coord2d tile = entry.first;
             return in_view(new_view, tile) ||
                    tile.x < new_view.x - 1 || tile.x > new_view.x + view_dim_x ||
@@ -112,7 +113,7 @@ template <class Picture> struct border_tiles {
             if (!in_view(old_view, tile))
                 return;
             const int32_t view_index = (tile.x - old_view.x) * view_dim_y + tile.y - old_view.y;
-            pictures[tile] = copy(size_t(view_index));
+            graphics[tile] = copy(size_t(view_index));
         });
     }
 };
@@ -267,9 +268,9 @@ struct map_lag {
 
 // The map as it is drawn on screen: how far it lags behind the camera along x and y, and the border
 // that fills the edge of the screen which the lag uncovers.
-template <class Picture> struct drawn_map {
+template <class Graphics> struct drawn_map {
     map_lag lag_x, lag_y;
-    border_tiles<Picture> border;
+    border_tiles<Graphics> border;
 
     // The lag in pixels: how far from its normal place on screen the map must be drawn.
     DFHack::Coord2d<int32_t> shift_px(int32_t viewport_zoom_factor) const {
@@ -296,7 +297,7 @@ template <class Picture> struct drawn_map {
         });
     }
 
-    // The tiles from each_uncovered_tile that we have no picture of: they are not in the border,
+    // The tiles from each_uncovered_tile that we have no graphics of: they are not in the border,
     // nor were they in the last view (what leaves the view goes in the border). `last` and `camera`
     // are the top left tiles of the last view and the new one.
     //
@@ -305,13 +306,13 @@ template <class Picture> struct drawn_map {
     // the top of the screen, down to tile (10, 30) and across to tile (30, 10). The last view ended
     // at column 29 and row 29, so it had neither of those two.
     //
-    // The caller gets their pictures and adds them to the border.
+    // The caller gets their graphics and adds them to the border.
     std::vector<df::coord2d> unknown_tiles(int32_t viewport_zoom_factor, df::coord2d last,
                                            df::coord2d camera) const {
         std::vector<df::coord2d> unknown;
         each_uncovered_tile(shift_px(viewport_zoom_factor), [&](int32_t x, int32_t y) {
             const df::coord2d tile = camera + df::coord2d(x, y);
-            if (!border.in_view(last, tile) && !border.pictures.contains(tile))
+            if (!border.in_view(last, tile) && !border.graphics.contains(tile))
                 unknown.push_back(tile);
         });
         return unknown;

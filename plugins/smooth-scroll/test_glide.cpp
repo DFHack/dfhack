@@ -42,7 +42,7 @@ struct view {
         const auto unknown = g.unknown_tiles(zoom, df::coord2d(from_x, from_y), df::coord2d(x, y));
         assert(unknown.size() <= 2);
         for (const auto &t : unknown)
-            g.border.pictures[t] = number(t.x, t.y);
+            g.border.graphics[t] = number(t.x, t.y);
         corners_filled += int(unknown.size());
     }
     void camera_moved(int32_t from_x, int32_t from_y) {
@@ -54,7 +54,7 @@ struct view {
     }
 
     // Checks that the map covers the screen: every pixel drawn once, and each uncovered tile with
-    // the right picture.
+    // the right graphics.
     void check_cover() {
         const auto shift = g.shift_px(zoom);
         const int32_t t = tile_start_px(zoom, 1);
@@ -75,7 +75,7 @@ struct view {
             }
         g.each_uncovered_tile(shift, [&](int32_t tx, int32_t ty) {
             mark(shift.x + tile_start_px(zoom, tx), shift.y + tile_start_px(zoom, ty));
-            assert(g.border.pictures.at(df::coord2d(x + tx, y + ty)) == number(x + tx, y + ty));
+            assert(g.border.graphics.at(df::coord2d(x + tx, y + ty)) == number(x + tx, y + ty));
         });
         for (const auto d : drawn)
             assert(d);
@@ -207,7 +207,7 @@ void test_border_after_any_move() {
         s.x = std::clamp(from_x + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
         s.y = std::clamp(from_y + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
         s.camera_moved(from_x, from_y);
-        for (const auto &[tile, picture] : s.g.border.pictures) // only tiles next to the view
+        for (const auto &[tile, graphics] : s.g.border.graphics) // only tiles next to the view
             assert(tile.x >= s.x - 1 && tile.x <= s.x + dim_x && tile.y >= s.y - 1 &&
                    tile.y <= s.y + dim_y && !s.g.border.in_view(df::coord2d(s.x, s.y), tile));
         for (int32_t tx = s.x - 1; tx < s.x + dim_x + 1; ++tx)
@@ -215,8 +215,8 @@ void test_border_after_any_move() {
                 const auto in = [&](int32_t vx, int32_t vy) {
                     return tx >= vx && tx < vx + dim_x && ty >= vy && ty < vy + dim_y;
                 };
-                const auto found = s.g.border.pictures.find(df::coord2d(tx, ty));
-                const bool known = found != s.g.border.pictures.end();
+                const auto found = s.g.border.graphics.find(df::coord2d(tx, ty));
+                const bool known = found != s.g.border.graphics.end();
                 assert(known || in(s.x, s.y) || !in(from_x, from_y));
                 assert(!known || found->second == view::number(tx, ty));
             }
@@ -227,9 +227,9 @@ void test_border_after_any_move() {
 void test_border_reset() {
     view s;
     s.frame(0.025f, 0, 20);
-    assert(!s.g.border.pictures.empty());
+    assert(!s.g.border.graphics.empty());
     s.g.border.reset(dim_x, dim_y);
-    assert(s.g.border.pictures.empty());
+    assert(s.g.border.graphics.empty());
 }
 
 // A lag of half a tile to the right draws the map half a tile to the right: 16 pixels at zoom 128.

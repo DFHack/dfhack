@@ -7,9 +7,9 @@
 //
 // DF fills the per-tile arrays of each viewport for exactly the tiles on screen, so a shifted map
 // leaves a strip with no data. DF keeps the arrays it showed last as the _old twins of the ones
-// it fills. When a held key moves the camera, this plugin takes a picture of each tile that leaves
-// the view from the _old arrays. These pictures are the border, and DF's own tile draw draws the
-// strip from them.
+// it fills. When a held key moves the camera, this plugin copies the graphics of each tile that
+// leaves the view from the _old arrays. These copies are the border, and DF's own tile draw draws
+// the strip from them.
 // A diagonal scroll also shows a corner tile that never was in the view: DF fills that one when
 // this plugin runs its fill once more with the camera there.
 //
@@ -114,8 +114,8 @@ struct viewport_tile {
     TILE_ARRAYS(DECLARE)
 #undef DECLARE
 };
-// What a map tile looks like in each viewport; all 0 for a viewport that DF does not draw.
-using tile_picture = std::array<viewport_tile, slots>;
+// The graphics of one map tile in each viewport; all 0 for a viewport that DF does not draw.
+using tile_graphics = std::array<viewport_tile, slots>;
 
 // A tile from the arrays that DF just filled.
 viewport_tile filled_tile(const df::graphic_viewportst *vp, size_t view_index) {
@@ -146,7 +146,7 @@ void show_tile(viewport_tile &tile, df::graphic_viewportst &vp) {
 // DF already keeps the array fill (simulation thread) and the draw (render thread) apart;
 // the mutex makes that certain for this state.
 std::mutex mtx;
-smooth_scroll::drawn_map<tile_picture> map;
+smooth_scroll::drawn_map<tile_graphics> map;
 smooth_scroll::minimap_redraw minimap;
 std::mutex key_mtx; // for held: a key event can come in while the feed hook runs
 smooth_scroll::held_keys held;
@@ -306,10 +306,10 @@ template <class DfFill> void fill_outside_view(int32_t x, int32_t y, DfFill df_f
     {
         std::lock_guard<std::mutex> lock(mtx);
         const size_t middle = 4;
-        auto &picture = map.border.pictures[df::coord2d(x, y)];
+        auto &graphics = map.border.graphics[df::coord2d(x, y)];
         for (size_t s = 0; s < slots; ++s)
             if (const auto *vp = drawn_vp(s))
-                picture[s] = filled_tile(vp, middle);
+                graphics[s] = filled_tile(vp, middle);
     }
     for (size_t s = 0; s < slots; ++s)
         if (auto *vp = vp_in(s)) {
@@ -361,11 +361,11 @@ void after_fill() {
         map.jump_to_camera();
     } else if (scrolled && camera != fill.camera) {
         map.border.camera_moved(fill.camera, camera, [](size_t view_index) {
-            tile_picture picture;
+            tile_graphics graphics;
             for (size_t s = 0; s < slots; ++s)
                 if (fill.drawn[s] && drawn_vp(s)) // else its _old arrays hold some other view
-                    picture[s] = shown_tile(drawn_vp(s), view_index);
-            return picture;
+                    graphics[s] = shown_tile(drawn_vp(s), view_index);
+            return graphics;
         });
     }
     for (size_t s = 0; s < slots; ++s)
@@ -537,8 +537,8 @@ struct renderer_hook : df::renderer_2d_base {
         df::graphic_viewportst one_tile;
         one_tile.flag = vp->flag; // whether DF shows water and magma depths as numbers
         map.each_uncovered_tile(shift, [&](int32_t x, int32_t y) {
-            const auto found = map.border.pictures.find(fill.camera + df::coord2d(x, y));
-            if (found == map.border.pictures.end())
+            const auto found = map.border.graphics.find(fill.camera + df::coord2d(x, y));
+            if (found == map.border.graphics.end())
                 return;
             show_tile(found->second[size_t(slot)], one_tile);
             origin_x = shifted_x + tile_start_px(viewport_zoom_factor, x);

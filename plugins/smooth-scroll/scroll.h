@@ -2,32 +2,34 @@
 
 // The logic of smooth-scroll. It never touches the game, so it can be tested without it.
 //
-// The idea: DF can only put its camera (window_x and window_y) on a whole tile, so by itself the
-// map jumps from tile to tile. This plugin lets the camera go ahead and draws the map a little
-// behind it, closer every frame, until the two meet. The words used below:
-//   camera     where DF looks: always a whole tile
-//   view       the tiles the camera sees; DF knows how to draw these tiles and no others
-//   top left   the first tile of a view, which says what view is meant: the old or the new one
-//   fill       DF writing the graphics of the tiles in the view to its arrays
-//   map        where the map is drawn on screen: anywhere between two tiles
-//   scroll     the map moves because a key is held; the camera stays just ahead of it
-//   catch up   the map moves the last bit to the camera, once no key moves it that way any more
-//   lag        how far the map is still behind the camera, in tiles: at most 1 along x and y
-//   shift      the lag in pixels: how far from its normal place on screen the map is drawn
-//   border     the tiles exactly one tile outside the view, with graphics kept while the map lags
-//   uncovered  said of a tile just outside the view that shows, as the map is drawn shifted
-//   missing    said of an uncovered tile that we have no graphics of: we have DF fill it
+// The idea: DF's view of the map can only start at a whole tile, so by itself the map jumps from
+// tile to tile. This plugin lets the view go ahead and draws the map a little behind it, closer
+// every frame, until the two meet. The words used below:
+//   view            the tiles that DF draws; it knows how to draw these tiles and no others
+//   view position   the top left tile of the view (window_x and window_y): always a whole tile
+//   drawn position  the same for the map as it is drawn on screen: anywhere between two tiles
+//   tiles behind    how far the drawn position is behind the view position: at most 1 tile along
+//                   x and 1 along y
+//   shift           the same in pixels: how far from its normal place on screen the map is drawn
+//   scroll          a key is held: the map moves, and the view position stays just ahead of it
+//   catch up        no key moves the map that way any more: it moves the last bit to the view
+//                   position
+//   fill            DF writing the graphics of the tiles in the view to its arrays
+//   border          the tiles exactly one tile outside the view, with graphics kept while the map
+//                   is behind
+//   uncovered       said of a tile just outside the view that shows, as the map is drawn shifted
+//   missing         said of an uncovered tile that we have no graphics of: we have DF fill it
 //
-// Why a border: say the camera goes from tile 10 to 11 and the map is drawn at 10.3. The left
-// edge of the screen still shows most of tile 10, but the view now starts at tile 11. So tile 10
-// is uncovered, and is drawn from the border.
+// For example, along x: the view position goes from 10 to 11 and the drawn position is 10.3, so the
+// map is 0.7 tiles behind. The left edge of the screen still shows most of tile 10, but the view
+// now starts at tile 11. So tile 10 is uncovered, and is drawn from the border.
 //
 // In this file:
 //   tile_start_px   where a tile starts on screen
 //   border_tiles    the graphics of the tiles in the border
 //   held_keys       in which directions the player is scrolling now
-//   axis_lag        how far the map is behind the camera along x or y, and catching up
-//   drawn_map       the map as drawn on screen: its lag along x and y, and its border
+//   axis_motion     how the map scrolls and catches up along x or y, and how far behind it is
+//   drawn_map       the map as drawn on screen: its motion along x and y, and its border
 //   minimap_redraw  when to have DF redraw the minimap during a scroll
 
 #include <algorithm>
@@ -42,7 +44,7 @@
 
 namespace smooth_scroll {
 
-// How fast a held camera key moves the map, in tiles per second, unless `smooth-scroll speed`
+// How fast a held scroll key moves the map, in tiles per second, unless `smooth-scroll speed`
 // says otherwise.
 constexpr float default_speed = 12;
 
@@ -82,43 +84,43 @@ template <class Graphics> struct border_tiles {
         graphics.clear();
     }
 
-    // Whether a map tile is in the view that has this top left tile.
-    bool in_view(df::coord2d top_left, df::coord2d tile) const {
-        return tile.x >= top_left.x && tile.x < top_left.x + view_dim_x &&
-               tile.y >= top_left.y && tile.y < top_left.y + view_dim_y;
+    // Whether a map tile is in the view when the view is at this position.
+    bool in_view(df::coord2d view_pos, df::coord2d tile) const {
+        return tile.x >= view_pos.x && tile.x < view_pos.x + view_dim_x &&
+               tile.y >= view_pos.y && tile.y < view_pos.y + view_dim_y;
     }
 
     // Whether a map tile belongs in the border of that view: exactly one tile outside it, corners
     // included.
-    bool belongs_in_border(df::coord2d top_left, df::coord2d tile) const {
-        return !in_view(top_left, tile) &&
-               tile.x >= top_left.x - 1 && tile.x <= top_left.x + view_dim_x &&
-               tile.y >= top_left.y - 1 && tile.y <= top_left.y + view_dim_y;
+    bool belongs_in_border(df::coord2d view_pos, df::coord2d tile) const {
+        return !in_view(view_pos, tile) &&
+               tile.x >= view_pos.x - 1 && tile.x <= view_pos.x + view_dim_x &&
+               tile.y >= view_pos.y - 1 && tile.y <= view_pos.y + view_dim_y;
     }
 
     // Calls visit(tile) for each map tile that belongs in the border of that view.
-    template <class Visit> void each_tile_around_view(df::coord2d top_left, Visit visit) const {
+    template <class Visit> void each_tile_around_view(df::coord2d view_pos, Visit visit) const {
         for (int32_t x = -1; x <= view_dim_x; ++x) {
-            visit(top_left + df::coord2d(x, -1));
-            visit(top_left + df::coord2d(x, view_dim_y));
+            visit(view_pos + df::coord2d(x, -1));
+            visit(view_pos + df::coord2d(x, view_dim_y));
         }
         for (int32_t y = 0; y < view_dim_y; ++y) {
-            visit(top_left + df::coord2d(-1, y));
-            visit(top_left + df::coord2d(view_dim_x, y));
+            visit(view_pos + df::coord2d(-1, y));
+            visit(view_pos + df::coord2d(view_dim_x, y));
         }
     }
 
-    // The camera moved, and with it the top left tile of the view. Removes the tiles that do not
-    // belong in the border of the new view, and adds those that do and that were in the old view.
+    // The view moved. Removes the tiles that do not belong in the border of the new view, and adds
+    // those that do and that were in the old view.
     // copy(tile) must return the graphics of a map tile that was in the old view.
     template <class Copy>
-    void camera_moved(df::coord2d old_top_left, df::coord2d new_top_left, Copy copy) {
+    void view_moved(df::coord2d old_view_pos, df::coord2d new_view_pos, Copy copy) {
         std::erase_if(graphics, [&](const auto &entry) {
             const auto &[tile, its_graphics] = entry;
-            return !belongs_in_border(new_top_left, tile);
+            return !belongs_in_border(new_view_pos, tile);
         });
-        each_tile_around_view(new_top_left, [&](df::coord2d tile) {
-            if (in_view(old_top_left, tile))
+        each_tile_around_view(new_view_pos, [&](df::coord2d tile) {
+            if (in_view(old_view_pos, tile))
                 graphics[tile] = copy(tile);
         });
     }
@@ -130,7 +132,7 @@ enum direction { up, down, left, right };
 constexpr size_t scancode_a = 4, scancode_d = 7, scancode_s = 22, scancode_w = 26;
 constexpr size_t first_modifier = 224, last_modifier = 231; // Ctrl, Shift, Alt, GUI
 
-// In which directions the player is scrolling. DF tells us that a camera key was pressed ("scroll
+// In which directions the player is scrolling. DF tells us that a scroll key was pressed ("scroll
 // left") but not when it is let go, and SDL tells us which keys on the keyboard go down and up but
 // not what they are for. So this matches the two: when DF scrolls left, the key for left is the one
 // that did so before, or else the one pressed last. The map then scrolls left until that key is up.
@@ -185,7 +187,7 @@ struct held_keys {
         }
     }
 
-    // DF handled a camera key: scroll in dir from now on, until the key is up. Returns false if no
+    // DF handled a scroll key: scroll in dir from now on, until the key is up. Returns false if no
     // key on the keyboard can have done it; then a script sent it, and nothing is held.
     bool start_scroll(direction dir, bool fast) {
         auto &key = scroll_keys[dir];
@@ -195,7 +197,7 @@ struct held_keys {
         return key.code != 0;
     }
 
-    // DF got the camera key for dir but did not move the camera: a menu used the key, or the map
+    // DF got the scroll key for dir but did not move the view: a menu used the key, or the map
     // ends there.
     void stop_scroll(direction dir) { scroll_keys[dir] = {}; }
 
@@ -212,7 +214,7 @@ struct held_keys {
 private:
     // Whether this key can be the one DF just scrolled for: pressed, not Shift or the like, and
     // not already scrolling in some direction.
-    bool could_be_camera_key(size_t code) const {
+    bool could_be_scroll_key(size_t code) const {
         const bool modifier = code >= first_modifier && code <= last_modifier;
         const bool taken = std::any_of(scroll_keys.begin(), scroll_keys.end(),
                                        [code](const auto &key) { return key.code == code; });
@@ -222,12 +224,12 @@ private:
     // The key that scrolls in dir: the one we expect if it is down, else the one pressed last; 0 if
     // there is none. Learns the key only if no other key is down.
     size_t find_key_for(direction dir) {
-        if (could_be_camera_key(learned_codes[dir]))
+        if (could_be_scroll_key(learned_codes[dir]))
             return learned_codes[dir];
         size_t latest = 0;
         int candidates = 0;
         for (size_t code = 1; code < keyboard.size(); ++code) {
-            if (!could_be_camera_key(code))
+            if (!could_be_scroll_key(code))
                 continue;
             ++candidates;
             if (keyboard[code].press_number > keyboard[latest].press_number)
@@ -241,117 +243,122 @@ private:
     }
 };
 
-// How far the map is behind the camera along x or y: there is one of these for each. For example,
-// with the camera at tile 11 and the map drawn at 10.3 the lag is 0.7 tiles. While a key is held
-// the camera keeps moving on ahead of the map; after that the map catches up and the lag goes to 0.
-struct axis_lag {
-    float tiles = 0;          // camera minus map; below 0 if the camera went left or up
+// How the map moves along x or y: there is one of these for each. While a key is held the view
+// position keeps moving on ahead of the map; after that the map catches up, until it is 0 tiles
+// behind.
+struct axis_motion {
+    float tiles_behind = 0;   // view position minus drawn position; below 0 for left or up
     float catch_up_speed = 0; // the speed of the last scroll, in tiles per ms
 
-    // The held keys do not move the map along this axis: it moves on towards the camera for
-    // elapsed_ms, and stops there.
+    // The held keys do not move the map along this axis: it moves on towards the view
+    // position for elapsed_ms, and stops there.
     void catch_up(uint32_t elapsed_ms) {
         const float step = catch_up_speed * float(elapsed_ms);
-        tiles -= std::clamp(tiles, -step, step);
+        tiles_behind -= std::clamp(tiles_behind, -step, step);
     }
 
     // A key is held: the map moves at velocity (in tiles per ms, below 0 for left or up, never 0)
-    // for elapsed_ms, and stops at min_camera or max_camera. This is for one axis, so old_camera,
-    // the place of the camera until now, is only its x or its y. Returns its new x or y: the whole
-    // tile just ahead of the map, or the one the map is exactly on. That makes DF fill in the tiles
-    // that are about to come into view.
-    int32_t scroll(int32_t old_camera, float velocity, uint32_t elapsed_ms, int32_t min_camera,
-                   int32_t max_camera) {
+    // for elapsed_ms, and stops at min_view_pos or max_view_pos. This is for one axis, so each
+    // position here is only an x or a y. Returns the new view position: the whole tile just ahead
+    // of the map, or the one the map is exactly on. That makes DF fill in the tiles that are about
+    // to come into view.
+    int32_t scroll(int32_t old_view_pos, float velocity, uint32_t elapsed_ms, int32_t min_view_pos,
+                   int32_t max_view_pos) {
         const bool forward = velocity > 0;
-        const float old_map = float(old_camera) - tiles;
-        float new_map = old_map + velocity * float(elapsed_ms);
+        const float old_drawn_pos = float(old_view_pos) - tiles_behind;
+        float new_drawn_pos = old_drawn_pos + velocity * float(elapsed_ms);
         // It stops at the limit. If it is already past that, it goes on to the next whole tile.
-        new_map = forward ? std::min(new_map, std::max(float(max_camera), std::ceil(old_map)))
-                          : std::max(new_map, std::min(float(min_camera), std::floor(old_map)));
-        const int32_t new_camera = int32_t(forward ? std::ceil(new_map) : std::floor(new_map));
-        tiles = float(new_camera) - new_map;
+        if (forward)
+            new_drawn_pos =
+                std::min(new_drawn_pos, std::max(float(max_view_pos), std::ceil(old_drawn_pos)));
+        else
+            new_drawn_pos =
+                std::max(new_drawn_pos, std::min(float(min_view_pos), std::floor(old_drawn_pos)));
+        const int32_t new_view_pos =
+            int32_t(forward ? std::ceil(new_drawn_pos) : std::floor(new_drawn_pos));
+        tiles_behind = float(new_view_pos) - new_drawn_pos;
         catch_up_speed = std::fabs(velocity);
-        return new_camera;
+        return new_view_pos;
     }
 };
 
-// The map as it is drawn on screen: how far it lags behind the camera along x and y, and the border
-// that the uncovered tiles are drawn from.
+// The map as it is drawn on screen: how it moves along x and y, and the border that the uncovered
+// tiles are drawn from.
 template <class Graphics> struct drawn_map {
-    axis_lag lag_x, lag_y;
+    axis_motion x_axis, y_axis;
     border_tiles<Graphics> border;
 
-    // The lag in pixels.
+    // How far behind the map is, in pixels.
     DFHack::Coord2d<int32_t> shift_px(int32_t viewport_zoom_factor) const {
-        const auto px = [viewport_zoom_factor](float lag) {
-            return int32_t(std::lround(lag * float(viewport_zoom_factor) / 4));
+        const auto px = [viewport_zoom_factor](float tiles) {
+            return int32_t(std::lround(tiles * float(viewport_zoom_factor) / 4));
         };
-        return {px(lag_x.tiles), px(lag_y.tiles)};
+        return {px(x_axis.tiles_behind), px(y_axis.tiles_behind)};
     }
 
-    // The map is drawn where the camera is.
-    void jump_to_camera() { lag_x.tiles = lag_y.tiles = 0; }
+    // The map is drawn at the view position from now on.
+    void jump_to_view() { x_axis.tiles_behind = y_axis.tiles_behind = 0; }
 
-    // Call after each fill. Once the map has caught up with the camera the border does not show.
+    // Call after each fill. Once the map has caught up with the view the border does not show.
     // Its graphics would be old by the next scroll, so they are dropped.
     void empty_border_if_caught_up() {
-        if (lag_x.tiles == 0 && lag_y.tiles == 0)
+        if (x_axis.tiles_behind == 0 && y_axis.tiles_behind == 0)
             border.graphics.clear();
     }
 
-    // Calls visit(tile) for each map tile around the view with this top left tile that is uncovered
+    // Calls visit(tile) for each map tile around the view at this position that is uncovered
     // while the map is drawn shifted by this many pixels: those on the left if it is shifted right,
     // and so on. If the shift is a whole tile, some of them are just off the screen.
     template <class Visit>
-    void each_uncovered_tile(df::coord2d top_left, DFHack::Coord2d<int32_t> shift,
+    void each_uncovered_tile(df::coord2d view_pos, DFHack::Coord2d<int32_t> shift,
                              Visit visit) const {
         const int32_t column = shift.x > 0 ? -1 : border.view_dim_x;
         const int32_t row = shift.y > 0 ? -1 : border.view_dim_y;
         if (shift.x)
             for (int32_t y = 0; y < border.view_dim_y; ++y)
-                visit(top_left + df::coord2d(column, y));
+                visit(view_pos + df::coord2d(column, y));
         if (shift.y)
             for (int32_t x = 0; x < border.view_dim_x; ++x)
-                visit(top_left + df::coord2d(x, row));
+                visit(view_pos + df::coord2d(x, row));
         if (shift.x && shift.y)
-            visit(top_left + df::coord2d(column, row));
+            visit(view_pos + df::coord2d(column, row));
     }
 
     // The uncovered tiles that we have no graphics of: they are not in the border, nor were they in
     // the old view (what leaves the view goes in the border).
     //
     // A diagonal scroll has such tiles: one for each tile it moves along x and one for each along
-    // y. Say the camera goes from (10, 10) to (11, 11) with a view of 20 by 20. Column 10 and row
-    // 10 still show at the left and the top of the screen, down to tile (10, 30) and across to tile
-    // (30, 10). The old view ended at column 29 and row 29, so it had neither of those two.
+    // y. Say the view position goes from (10, 10) to (11, 11), and the view is 20 by 20. Column 10
+    // and row 10 still show at the left and the top of the screen, down to tile (10, 30) and across
+    // to tile (30, 10). The old view ended at column 29 and row 29, so it had neither of those two.
     // A straight scroll has them only while the map still catches up along the other axis, or if it
     // moves more than a whole view in one frame.
     //
     // The caller gets their graphics and adds them to the border.
-    std::vector<df::coord2d> missing_tiles(int32_t viewport_zoom_factor, df::coord2d old_top_left,
-                                           df::coord2d new_top_left) const {
+    std::vector<df::coord2d> missing_tiles(int32_t viewport_zoom_factor, df::coord2d old_view_pos,
+                                           df::coord2d new_view_pos) const {
         std::vector<df::coord2d> missing;
-        each_uncovered_tile(new_top_left, shift_px(viewport_zoom_factor), [&](df::coord2d tile) {
-            if (!border.in_view(old_top_left, tile) && !border.graphics.contains(tile))
+        each_uncovered_tile(new_view_pos, shift_px(viewport_zoom_factor), [&](df::coord2d tile) {
+            if (!border.in_view(old_view_pos, tile) && !border.graphics.contains(tile))
                 missing.push_back(tile);
         });
         return missing;
     }
 };
 
-// When to have DF redraw the minimap, which shows a box where the camera is. A redraw takes about
+// When to have DF redraw the minimap, which shows a box where the view is. A redraw takes about
 // 3 ms (measured under Wine), far more than the rest of the plugin, so doing it for every tile
 // would slow the scroll down.
 struct minimap_redraw {
     static constexpr uint32_t interval_ms = 200; // between two redraws during a scroll
-    bool redraw_due = false; // the camera moved since the last redraw
+    bool redraw_due = false; // the view moved since the last redraw
     uint32_t last_redraw_ms = 0;
 
-    // Call once a frame. Returns true if DF should redraw the minimap now. If the camera moved
+    // Call once a frame. Returns true if DF should redraw the minimap now. If the view moved
     // since the last redraw, that is every interval_ms during a scroll and once more when it ends,
     // so that the box ends up in the right place.
-    bool next_frame(bool camera_moved, bool scrolling, uint32_t now_ms) {
-        redraw_due |= camera_moved;
+    bool next_frame(bool view_moved, bool scrolling, uint32_t now_ms) {
+        redraw_due |= view_moved;
         if (!redraw_due || (scrolling && now_ms - last_redraw_ms < interval_ms))
             return false;
         redraw_due = false;

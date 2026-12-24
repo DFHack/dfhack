@@ -18,7 +18,7 @@ namespace {
 
 constexpr int32_t dim_x = 25, dim_y = 17;
 
-// The camera and the map as the plugin moves them, one call per frame. Each tile of the map has its
+// The view and the map as the plugin moves them, one call per frame. Each tile of the map has its
 // own number, so that a test can tell which one is drawn.
 struct view {
     drawn_map<int32_t> g;
@@ -28,15 +28,15 @@ struct view {
 
     view() { g.border.reset(dim_x, dim_y); }
     static int32_t number(int32_t tx, int32_t ty) { return (tx + 500) * 1000 + ty + 500; }
-    float map_x() const { return float(x) - g.lag_x.tiles; }
-    float map_y() const { return float(y) - g.lag_y.tiles; }
+    float drawn_x() const { return float(x) - g.x_axis.tiles_behind; }
+    float drawn_y() const { return float(y) - g.y_axis.tiles_behind; }
     void frame(float vx, float vy, uint32_t ms) {
         const int32_t px = x, py = y;
-        if (vx != 0) x = g.lag_x.scroll(x, vx, ms, -12, 179); else g.lag_x.catch_up(ms);
-        if (vy != 0) y = g.lag_y.scroll(y, vy, ms, -8, 183); else g.lag_y.catch_up(ms);
+        if (vx != 0) x = g.x_axis.scroll(x, vx, ms, -12, 179); else g.x_axis.catch_up(ms);
+        if (vy != 0) y = g.y_axis.scroll(y, vy, ms, -8, 183); else g.y_axis.catch_up(ms);
         fill_missing_tiles(px, py);
         if (x != px || y != py)
-            camera_moved(px, py);
+            view_moved(px, py);
         g.empty_border_if_caught_up();
     }
     // As the plugin does, before the tiles that left the view are copied.
@@ -47,9 +47,9 @@ struct view {
             g.border.graphics[t] = number(t.x, t.y);
         missing_filled += int(missing.size());
     }
-    void camera_moved(int32_t from_x, int32_t from_y) {
+    void view_moved(int32_t from_x, int32_t from_y) {
         const df::coord2d from(from_x, from_y);
-        g.border.camera_moved(from, df::coord2d(x, y), [&](df::coord2d tile) {
+        g.border.view_moved(from, df::coord2d(x, y), [&](df::coord2d tile) {
             assert(g.border.in_view(from, tile)); // DF's arrays have no other tiles
             return number(tile.x, tile.y);
         });
@@ -96,7 +96,7 @@ void test_tile_spacing() {
         assert(tile_start_px(zoom, -1) + tile_start_px(zoom, 1) == 0);
 }
 
-// Held: the map moves at the set speed from the first frame, the camera under a tile ahead.
+// Held: the map moves at the set speed from the first frame, the view under a tile ahead.
 // Let go: it goes on at that speed to the next whole tile and no further.
 void test_held_key_moves_the_map() {
     for (const float v : {0.008f, -0.008f, 0.025f, -0.025f, 0.1f})
@@ -105,18 +105,18 @@ void test_held_key_moves_the_map() {
                 view s;
                 for (int i = 1; i <= frames; ++i) {
                     s.frame(v, 0, ms);
-                    assert(near(s.map_x(), 100 + v * float(ms) * float(i)));
-                    assert(s.g.lag_x.tiles * (v > 0 ? 1 : -1) > -2e-3f);
-                    assert(std::fabs(s.g.lag_x.tiles) < 1);
+                    assert(near(s.drawn_x(), 100 + v * float(ms) * float(i)));
+                    assert(s.g.x_axis.tiles_behind * (v > 0 ? 1 : -1) > -2e-3f);
+                    assert(std::fabs(s.g.x_axis.tiles_behind) < 1);
                     s.check_cover();
                 }
                 const int32_t end = s.x;
-                const float from = s.map_x();
+                const float from = s.drawn_x();
                 s.frame(0, 0, 1);
-                assert(near(std::fabs(s.map_x() - from),
+                assert(near(std::fabs(s.drawn_x() - from),
                             std::min(std::fabs(v), std::fabs(float(end) - from))));
                 s.frame(0, 0, 1000);
-                assert(s.x == end && s.g.lag_x.tiles == 0 && s.y == 100);
+                assert(s.x == end && s.g.x_axis.tiles_behind == 0 && s.y == 100);
                 assert(s.missing_filled == 0); // only a diagonal scroll has them
             }
 }
@@ -128,10 +128,10 @@ void test_turning_back() {
         s.frame(0.025f, 0, 20);
     s.frame(0.025f, 0, 8); // 2.7 tiles
     s.frame(-0.025f, 0, 8);
-    assert(near(s.map_x(), 102.5f) && s.x == 102 && near(s.g.lag_x.tiles, -0.5f));
+    assert(near(s.drawn_x(), 102.5f) && s.x == 102 && near(s.g.x_axis.tiles_behind, -0.5f));
     s.check_cover();
     s.frame(0.025f, 0, 0); // no time passed: the map stands still
-    assert(near(s.map_x(), 102.5f) && s.x == 103);
+    assert(near(s.drawn_x(), 102.5f) && s.x == 103);
 }
 
 // The map stops at DF's limit. One that is already past it is not pulled back, and stops at the
@@ -140,32 +140,32 @@ void test_map_edge() {
     view s;
     for (int i = 0; i < 400; ++i)
         s.frame(0.025f, -0.025f, 20);
-    assert(s.x == 179 && s.y == -8 && s.g.lag_x.tiles == 0 && s.g.lag_y.tiles == 0);
+    assert(s.x == 179 && s.y == -8 && s.g.x_axis.tiles_behind == 0 && s.g.y_axis.tiles_behind == 0);
     s.x = 185;
     s.frame(0.025f, 0, 20);
-    assert(s.x == 185 && s.g.lag_x.tiles == 0);
+    assert(s.x == 185 && s.g.x_axis.tiles_behind == 0);
     s.frame(-0.025f, 0, 20);
-    assert(s.x == 184 && near(s.map_x(), 184.5f));
+    assert(s.x == 184 && near(s.drawn_x(), 184.5f));
     s.frame(0.025f, 0, 10); // turning back there does not make the map jump
-    assert(near(s.map_x(), 184.75f));
+    assert(near(s.drawn_x(), 184.75f));
     s.frame(0.025f, 0, 20); // and it stops on a whole tile
-    assert(s.x == 185 && s.g.lag_x.tiles == 0);
+    assert(s.x == 185 && s.g.x_axis.tiles_behind == 0);
     s = {};
     s.x = -20;
     s.frame(-0.025f, 0, 20);
-    assert(s.x == -20 && s.g.lag_x.tiles == 0);
+    assert(s.x == -20 && s.g.x_axis.tiles_behind == 0);
     s.frame(0.025f, 0, 20);
     s.frame(-0.025f, 0, 10);
-    assert(near(s.map_x(), -19.75f));
+    assert(near(s.drawn_x(), -19.75f));
     s.frame(-0.025f, 0, 20);
-    assert(s.x == -20 && s.g.lag_x.tiles == 0);
+    assert(s.x == -20 && s.g.x_axis.tiles_behind == 0);
 }
 
 // The map also moves many tiles in one frame: 40 at 400 tiles per second and 100 ms.
 void test_big_step() {
     view s;
     s.frame(0.4f, 0, 100);
-    assert(s.x == 140 && near(s.map_x(), 140));
+    assert(s.x == 140 && near(s.drawn_x(), 140));
     s.check_cover();
 }
 
@@ -197,7 +197,7 @@ void test_catch_up_speed() {
     s.frame(0.024f, 0, 10); // fast, with Shift
     s.frame(0.012f, 0, 10); // Shift is let go
     s.frame(0, 0, 10);      // and the other key too
-    assert(std::fabs(s.map_x() - 100.48f) < 0.001f);
+    assert(std::fabs(s.drawn_x() - 100.48f) < 0.001f);
 }
 
 // The slowest speed, 1 tile per second, also moves the map when a frame takes only 1 ms.
@@ -205,7 +205,7 @@ void test_slowest_speed() {
     view s;
     for (int i = 0; i < 1000; ++i)
         s.frame(0.001f, 0, 1);
-    assert(std::fabs(s.map_x() - 101) < 0.01f);
+    assert(std::fabs(s.drawn_x() - 101) < 0.01f);
 }
 
 // A steady diagonal scroll has two missing tiles for each tile it moves, each filled in once.
@@ -225,7 +225,7 @@ void test_diagonal() {
 // row that the move down took out of view.
 void test_zigzag() {
     view s;
-    s.frame(0.025f, 0, 20);  // the camera is at 101
+    s.frame(0.025f, 0, 20);  // the view is at 101
     s.frame(0, 0.001f, 20);  // and one down
     for (int i = 0; i < 10; ++i) {
         s.frame(-0.025f, 0.001f, 20);
@@ -233,10 +233,11 @@ void test_zigzag() {
         s.frame(0.025f, 0.001f, 20);
         s.check_cover();
     }
-    assert(s.y == 101 && s.g.lag_y.tiles > 0.5f);
+    assert(s.y == 101 && s.g.y_axis.tiles_behind > 0.5f);
 }
 
-// Any camera move, also past the edge of the map and of more than a view, copies the right tiles.
+// Any move of the view, also past the edge of the map and of more than a view, copies the right
+// tiles.
 void test_border_after_any_move() {
     uint32_t seed = 1;
     const auto rnd = [&](uint32_t n) {
@@ -249,7 +250,7 @@ void test_border_after_any_move() {
         const int32_t from_x = s.x, from_y = s.y, most = i % 10 ? 3 : 40;
         s.x = std::clamp(from_x + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
         s.y = std::clamp(from_y + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
-        s.camera_moved(from_x, from_y);
+        s.view_moved(from_x, from_y);
         for (const auto &[tile, graphics] : s.g.border.graphics) // only tiles next to the view
             assert(tile.x >= s.x - 1 && tile.x <= s.x + dim_x && tile.y >= s.y - 1 &&
                    tile.y <= s.y + dim_y && !s.g.border.in_view(df::coord2d(s.x, s.y), tile));
@@ -275,36 +276,39 @@ void test_border_reset() {
     assert(s.g.border.graphics.empty());
 }
 
-// The border is kept while the map is behind the camera, and emptied when it has caught up.
+// The border is kept while the map is behind the view, and emptied when it has caught up.
 void test_border_at_rest() {
     view s;
     s.frame(0.025f, 0, 20);
     s.frame(0, 0.025f, 20); // now only y is behind
-    assert(s.g.lag_x.tiles == 0 && s.g.lag_y.tiles != 0 && !s.g.border.graphics.empty());
+    assert(s.g.x_axis.tiles_behind == 0 && s.g.y_axis.tiles_behind != 0);
+    assert(!s.g.border.graphics.empty());
     s.frame(0.025f, 0, 20); // and now only x
-    assert(s.g.lag_x.tiles != 0 && s.g.lag_y.tiles == 0 && !s.g.border.graphics.empty());
+    assert(s.g.x_axis.tiles_behind != 0 && s.g.y_axis.tiles_behind == 0);
+    assert(!s.g.border.graphics.empty());
     s.frame(0, 0, 20);
     assert(s.g.border.graphics.empty());
 }
 
-// A lag of half a tile to the right draws the map half a tile to the right: 16 pixels at zoom 128.
+// If the view position is half a tile to the right of the drawn position, the map is drawn half a
+// tile to the right: 16 pixels at zoom 128.
 void test_shift() {
     view s;
-    s.g.lag_x.tiles = 0.5f;
-    s.g.lag_y.tiles = -0.25f;
+    s.g.x_axis.tiles_behind = 0.5f;
+    s.g.y_axis.tiles_behind = -0.25f;
     const auto normal = s.g.shift_px(128), closer = s.g.shift_px(192);
     assert(normal.x == 16 && normal.y == -8 && closer.x == 24 && closer.y == -12);
 
     // It is rounded to the nearest pixel.
-    s.g.lag_x.tiles = 0.99f; // 31.68 pixels at zoom 128
-    s.g.lag_y.tiles = -0.01f;
+    s.g.x_axis.tiles_behind = 0.99f; // 31.68 pixels at zoom 128
+    s.g.y_axis.tiles_behind = -0.01f;
     assert(s.g.shift_px(128).x == 32 && s.g.shift_px(128).y == 0);
-    s.g.lag_x.tiles = 0.85f; // 21.9 pixels at zoom 103, where a tile is 25.75
+    s.g.x_axis.tiles_behind = 0.85f; // 21.9 pixels at zoom 103, where a tile is 25.75
     assert(s.g.shift_px(103).x == 22);
 
-    s.g.lag_y.tiles = 0.5f;
-    s.g.jump_to_camera();
-    assert(s.g.lag_x.tiles == 0 && s.g.lag_y.tiles == 0);
+    s.g.y_axis.tiles_behind = 0.5f;
+    s.g.jump_to_view();
+    assert(s.g.x_axis.tiles_behind == 0 && s.g.y_axis.tiles_behind == 0);
 }
 
 // The minimap is redrawn at the first move, now and then during a scroll, and once at its end.
@@ -315,7 +319,7 @@ void test_minimap() {
         n += m.next_frame(true, true, now);
     assert(n == 5 && m.next_frame(false, false, 1960) && !m.next_frame(false, false, 2400));
     assert(m.next_frame(true, true, 3000) && !m.next_frame(false, true, 3300));
-    // The camera stands still at the edge of the map while the key is still held.
+    // The view stands still at the edge of the map while the key is still held.
     assert(m.next_frame(true, true, 4000) && !m.next_frame(true, true, 4100));
     assert(m.next_frame(false, true, 4200));
 }
@@ -373,7 +377,7 @@ void test_keys() {
     }
     h.key_event(4000, true); // no such key
 
-    // A key SDL cannot name does not hide the camera key.
+    // A key SDL cannot name does not hide the scroll key.
     h = {};
     h.key_event(82, true);
     h.key_event(0, true);

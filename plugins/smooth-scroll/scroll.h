@@ -62,19 +62,6 @@ inline int32_t tile_start_px(int32_t viewport_zoom_factor, int32_t n) {
     return viewport_zoom_factor * n / 4;
 }
 
-// Calls visit(x, y) for each tile right next to a view of dim_x by dim_y tiles, corners included,
-// counted from the view's top left tile.
-template <class Visit> void each_tile_around_view(int32_t dim_x, int32_t dim_y, Visit visit) {
-    for (int32_t x = -1; x <= dim_x; ++x) {
-        visit(x, -1);
-        visit(x, dim_y);
-    }
-    for (int32_t y = 0; y < dim_y; ++y) {
-        visit(-1, y);
-        visit(dim_x, y);
-    }
-}
-
 // The border: which tiles are in it, and the graphics of each. A tile's graphics are the values
 // that DF draws it from: its floor, item, creature and so on. Graphics is the type that holds them:
 // tile_graphics in smooth-scroll.cpp, just a number in the unit test.
@@ -109,6 +96,18 @@ template <class Graphics> struct border_tiles {
                tile.y >= top_left.y - 1 && tile.y <= top_left.y + view_dim_y;
     }
 
+    // Calls visit(tile) for each map tile that belongs in the border of that view.
+    template <class Visit> void each_tile_around_view(df::coord2d top_left, Visit visit) const {
+        for (int32_t x = -1; x <= view_dim_x; ++x) {
+            visit(top_left + df::coord2d(x, -1));
+            visit(top_left + df::coord2d(x, view_dim_y));
+        }
+        for (int32_t y = 0; y < view_dim_y; ++y) {
+            visit(top_left + df::coord2d(-1, y));
+            visit(top_left + df::coord2d(view_dim_x, y));
+        }
+    }
+
     // The camera moved, and with it the top left tile of the view. Removes the tiles that do not
     // belong in the border of the new view, and adds those that do and that were in the old view.
     // copy(view_index) must return the graphics of the tile that was at that index in the old view.
@@ -120,8 +119,7 @@ template <class Graphics> struct border_tiles {
             const auto &[tile, its_graphics] = entry;
             return !belongs_in_border(new_top_left, tile);
         });
-        each_tile_around_view(view_dim_x, view_dim_y, [&](int32_t x, int32_t y) {
-            const df::coord2d tile = new_top_left + df::coord2d(x, y);
+        each_tile_around_view(new_top_left, [&](df::coord2d tile) {
             if (!in_view(old_top_left, tile))
                 return;
             const int32_t view_index =
@@ -296,17 +294,20 @@ template <class Graphics> struct drawn_map {
     // The map is drawn where the camera is.
     void jump_to_camera() { lag_x.tiles = lag_y.tiles = 0; }
 
-    // Calls visit(x, y) for each tile that is uncovered while the map is drawn shifted by this many
-    // pixels: those on the left if it is shifted right, and so on. They are counted from the view's
-    // top left tile. If the shift is a whole tile, some of them are just off the screen.
+    // Calls visit(tile) for each map tile around the view with this top left tile that is uncovered
+    // while the map is drawn shifted by this many pixels: those on the left if it is shifted right,
+    // and so on. If the shift is a whole tile, some of them are just off the screen.
     template <class Visit>
-    void each_uncovered_tile(DFHack::Coord2d<int32_t> shift, Visit visit) const {
-        const int32_t dim_x = border.view_dim_x, dim_y = border.view_dim_y;
-        each_tile_around_view(dim_x, dim_y, [&](int32_t x, int32_t y) {
-            const bool hidden = (x < 0 && shift.x <= 0) || (x == dim_x && shift.x >= 0) ||
-                                (y < 0 && shift.y <= 0) || (y == dim_y && shift.y >= 0);
+    void each_uncovered_tile(df::coord2d top_left, DFHack::Coord2d<int32_t> shift,
+                             Visit visit) const {
+        border.each_tile_around_view(top_left, [&](df::coord2d tile) {
+            const bool hidden =
+                (tile.x < top_left.x && shift.x <= 0) ||
+                (tile.x == top_left.x + border.view_dim_x && shift.x >= 0) ||
+                (tile.y < top_left.y && shift.y <= 0) ||
+                (tile.y == top_left.y + border.view_dim_y && shift.y >= 0);
             if (!hidden)
-                visit(x, y);
+                visit(tile);
         });
     }
 
@@ -322,8 +323,7 @@ template <class Graphics> struct drawn_map {
     std::vector<df::coord2d> missing_tiles(int32_t viewport_zoom_factor, df::coord2d old_top_left,
                                            df::coord2d new_top_left) const {
         std::vector<df::coord2d> missing;
-        each_uncovered_tile(shift_px(viewport_zoom_factor), [&](int32_t x, int32_t y) {
-            const df::coord2d tile = new_top_left + df::coord2d(x, y);
+        each_uncovered_tile(new_top_left, shift_px(viewport_zoom_factor), [&](df::coord2d tile) {
             if (!border.in_view(old_top_left, tile) && !border.graphics.contains(tile))
                 missing.push_back(tile);
         });

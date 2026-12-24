@@ -537,13 +537,14 @@ struct renderer_hook : df::renderer_2d_base {
         INTERPOSE_NEXT(update_full_viewport)(vp);
         df::graphic_viewportst one_tile;
         one_tile.flag = vp->flag; // whether DF shows water and magma depths as numbers
-        map.each_uncovered_tile(shift, [&](int32_t x, int32_t y) {
-            const auto found = map.border.graphics.find(last_fill.camera + df::coord2d(x, y));
+        map.each_uncovered_tile(last_fill.camera, shift, [&](df::coord2d tile) {
+            const auto found = map.border.graphics.find(tile);
             if (found == map.border.graphics.end())
                 return;
             point_viewport_at(found->second[size_t(slot)], one_tile);
-            origin_x = shifted_x + tile_start_px(viewport_zoom_factor, x);
-            origin_y = shifted_y + tile_start_px(viewport_zoom_factor, y);
+            const df::coord2d from_top_left = tile - last_fill.camera;
+            origin_x = shifted_x + tile_start_px(viewport_zoom_factor, from_top_left.x);
+            origin_y = shifted_y + tile_start_px(viewport_zoom_factor, from_top_left.y);
             update_viewport_tile(&one_tile, 0, 0);
         });
         origin_x = shifted_x;

@@ -73,9 +73,10 @@ struct view {
                 if (px > -t && px < w && py > -t && py < h)
                     mark(px, py);
             }
-        g.each_uncovered_tile(shift, [&](int32_t tx, int32_t ty) {
-            mark(shift.x + tile_start_px(zoom, tx), shift.y + tile_start_px(zoom, ty));
-            assert(g.border.graphics.at(df::coord2d(x + tx, y + ty)) == number(x + tx, y + ty));
+        g.each_uncovered_tile(df::coord2d(x, y), shift, [&](df::coord2d tile) {
+            mark(shift.x + tile_start_px(zoom, tile.x - x),
+                 shift.y + tile_start_px(zoom, tile.y - y));
+            assert(g.border.graphics.at(tile) == number(tile.x, tile.y));
         });
         for (const auto d : drawn)
             assert(d);

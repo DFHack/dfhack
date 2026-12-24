@@ -128,9 +128,11 @@ void test_turning_back() {
     s.frame(-0.025f, 0, 8);
     assert(near(s.map_x(), 102.5f) && s.x == 102 && near(s.g.lag_x.tiles, -0.5f));
     s.check_cover();
+    s.frame(0.025f, 0, 0); // no time passed: the map stands still
+    assert(near(s.map_x(), 102.5f) && s.x == 103);
 }
 
-// The camera stops at DF's limit, and a camera already beyond it is not pulled back.
+// The map stops at DF's limit, and one that is already past it is not pulled back.
 void test_map_edge() {
     view s;
     for (int i = 0; i < 400; ++i)
@@ -141,10 +143,20 @@ void test_map_edge() {
     assert(s.x == 185 && s.g.lag_x.tiles == 0);
     s.frame(-0.025f, 0, 20);
     assert(s.x == 184 && near(s.map_x(), 184.5f));
+    s.frame(0.025f, 0, 20); // turning back there does not make the map jump
+    assert(near(s.map_x(), 184.5f));
     s = {};
     s.x = -20;
     s.frame(-0.025f, 0, 20);
     assert(s.x == -20 && s.g.lag_x.tiles == 0);
+}
+
+// The map also moves many tiles in one frame: 40 at 400 tiles per second and 100 ms.
+void test_big_step() {
+    view s;
+    s.frame(0.4f, 0, 100);
+    assert(s.x == 140 && near(s.map_x(), 140));
+    s.check_cover();
 }
 
 // Any keys at any time, straight or diagonal, leave no gap.
@@ -435,6 +447,7 @@ int main() {
     test_held_key_moves_the_map();
     test_turning_back();
     test_map_edge();
+    test_big_step();
     test_random_scrolling();
     test_catch_up_speed();
     test_slowest_speed();

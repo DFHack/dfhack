@@ -26,7 +26,7 @@
 //   tile_start_px   where a tile starts on screen
 //   border_tiles    the graphics of the tiles in the border
 //   held_keys       in which directions the player is scrolling now
-//   map_lag         how far the map is behind the camera along x or y, and catching up
+//   axis_lag        how far the map is behind the camera along x or y, and catching up
 //   drawn_map       the map as drawn on screen: its lag along x and y, and its border
 //   minimap_redraw  how often DF redraws the minimap
 
@@ -244,28 +244,30 @@ private:
 // How far the map is behind the camera along x or y: there is one of these for each. For example,
 // with the camera at tile 11 and the map drawn at 10.3 the lag is 0.7 tiles. While a key is held
 // the camera keeps moving on ahead of the map; after that the map catches up and the lag goes to 0.
-struct map_lag {
+struct axis_lag {
     float tiles = 0;          // camera minus map; below 0 if the camera went left or up
-    float catch_up_speed = 0; // how fast the lag shrinks, in tiles per ms
+    float catch_up_speed = 0; // the speed of the last scroll, in tiles per ms
 
-    // No key is held: the map moves on towards the camera for elapsed_ms, and stops there.
+    // The held keys do not move the map along this axis: it moves on towards the camera for
+    // elapsed_ms, and stops there.
     void catch_up(uint32_t elapsed_ms) {
         const float distance = std::min(catch_up_speed * float(elapsed_ms), std::fabs(tiles));
         tiles -= std::copysign(distance, tiles);
     }
 
     // A key is held: the map moves at velocity (in tiles per ms, below 0 for left or up, never 0)
-    // for elapsed_ms, and the camera goes to the whole tile just ahead of it, or the one it is
-    // exactly on. That makes DF fill in the tiles that are about to come into view. Returns the
-    // camera's new place, which stays within min_camera..max_camera unless the camera was outside
-    // already.
+    // for elapsed_ms, but not past min_camera or max_camera. Returns the camera's new place: the
+    // whole tile just ahead of the map, or the one it is exactly on. That makes DF fill in the
+    // tiles that are about to come into view.
     int32_t scroll(int32_t camera, float velocity, uint32_t elapsed_ms, int32_t min_camera,
                    int32_t max_camera) {
         const bool forward = velocity > 0;
-        float map = float(camera) - tiles + velocity * float(elapsed_ms);
-        camera = std::clamp(int32_t(forward ? std::ceil(map) : std::floor(map)),
-                            std::min(min_camera, camera), std::max(max_camera, camera));
-        map = forward ? std::min(map, float(camera)) : std::max(map, float(camera));
+        const float old_map = float(camera) - tiles;
+        float map = old_map + velocity * float(elapsed_ms);
+        // A map that is past the limit already stands still.
+        map = forward ? std::max(old_map, std::min(map, float(max_camera)))
+                      : std::min(old_map, std::max(map, float(min_camera)));
+        camera = int32_t(forward ? std::ceil(map) : std::floor(map));
         tiles = float(camera) - map;
         catch_up_speed = std::fabs(velocity);
         return camera;
@@ -275,7 +277,7 @@ struct map_lag {
 // The map as it is drawn on screen: how far it lags behind the camera along x and y, and the border
 // that the uncovered tiles are drawn from.
 template <class Graphics> struct drawn_map {
-    map_lag lag_x, lag_y;
+    axis_lag lag_x, lag_y;
     border_tiles<Graphics> border;
 
     // The lag in pixels.

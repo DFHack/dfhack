@@ -239,9 +239,9 @@ private:
     }
 };
 
-// How far the map is behind the camera in one direction: there is one of these for x and one for y.
-// For example, with the camera at tile 11 and the map drawn at 10.3 the lag is 0.7 tiles. Every
-// frame the map moves a little closer to the camera, so the lag shrinks.
+// How far the map is behind the camera along x or y: there is one of these for each. For example,
+// with the camera at tile 11 and the map drawn at 10.3 the lag is 0.7 tiles. While a key is held
+// the camera keeps moving on ahead of the map; after that the map catches up and the lag goes to 0.
 struct map_lag {
     float tiles = 0;          // camera minus map; below 0 if the camera went left or up
     float catch_up_speed = 0; // how fast the lag shrinks, in tiles per ms
@@ -253,19 +253,16 @@ struct map_lag {
     }
 
     // A key is held: the map moves at velocity (in tiles per ms, below 0 for left or up, never 0)
-    // for elapsed_ms, and the camera goes to the next whole tile ahead of it. It has to be ahead:
-    // that makes DF fill in the tiles that are about to come into view. Returns the camera's new
-    // place, which stays within min_camera..max_camera unless the camera was outside already.
+    // for elapsed_ms, and the camera goes to the whole tile just ahead of it, or the one it is
+    // exactly on. That makes DF fill in the tiles that are about to come into view. Returns the
+    // camera's new place, which stays within min_camera..max_camera unless the camera was outside
+    // already.
     int32_t scroll(int32_t camera, float velocity, uint32_t elapsed_ms, int32_t min_camera,
                    int32_t max_camera) {
-        // Rounding errors can put a map that is on tile 5 at 5.00001. Without a tolerance the
-        // camera would then go on to tile 6.
-        constexpr float tolerance = 1e-3f;
         const bool forward = velocity > 0;
         float map = float(camera) - tiles + velocity * float(elapsed_ms);
-        const float next_tile = forward ? std::ceil(map - tolerance) : std::floor(map + tolerance);
-        camera = std::clamp(int32_t(next_tile), std::min(min_camera, camera),
-                            std::max(max_camera, camera));
+        camera = std::clamp(int32_t(forward ? std::ceil(map) : std::floor(map)),
+                            std::min(min_camera, camera), std::max(max_camera, camera));
         map = forward ? std::min(map, float(camera)) : std::max(map, float(camera));
         tiles = float(camera) - map;
         catch_up_speed = std::fabs(velocity);

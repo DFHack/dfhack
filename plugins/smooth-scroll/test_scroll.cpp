@@ -169,14 +169,31 @@ void test_random_scrolling() {
     }
 }
 
+// After the key is let go the map catches up at the speed it had last, not at an earlier one.
+void test_catch_up_speed() {
+    view s;
+    s.frame(0.024f, 0, 10); // fast, with Shift
+    s.frame(0.012f, 0, 10); // Shift is let go
+    s.frame(0, 0, 10);      // and the other key too
+    assert(std::fabs(s.map_x() - 100.48f) < 0.001f);
+}
+
+// The slowest speed, 1 tile per second, also moves the map when a frame takes only 1 ms.
+void test_slowest_speed() {
+    view s;
+    for (int i = 0; i < 1000; ++i)
+        s.frame(0.001f, 0, 1);
+    assert(std::fabs(s.map_x() - 101) < 0.01f);
+}
+
 // A steady diagonal scroll has two missing tiles for each tile it moves, each filled in once.
 void test_diagonal() {
     view s;
     for (int i = 0; i < 100; ++i) {
-        s.frame(0.012f, 0.012f, 10);
+        s.frame(0.0121f, 0.0121f, 10);
         s.check_cover();
     }
-    assert(s.x == 112 && s.y == 112 && s.missing_filled == 2 * 12);
+    assert(s.x == 113 && s.y == 113 && s.missing_filled == 2 * 13);
 }
 
 // Turning back again and again halfway through a tile, during a diagonal scroll, still draws the
@@ -353,6 +370,8 @@ int main() {
     test_turning_back();
     test_map_edge();
     test_random_scrolling();
+    test_catch_up_speed();
+    test_slowest_speed();
     test_diagonal();
     test_zigzag();
     test_border_after_any_move();

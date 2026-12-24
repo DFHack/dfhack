@@ -291,30 +291,39 @@ template <class Graphics> struct drawn_map {
     // The map is drawn where the camera is.
     void jump_to_camera() { lag_x.tiles = lag_y.tiles = 0; }
 
+    // Call after each fill. Once the map has caught up with the camera the border does not show.
+    // Its graphics would be old by the next scroll, so they are dropped.
+    void empty_border_if_caught_up() {
+        if (lag_x.tiles == 0 && lag_y.tiles == 0)
+            border.graphics.clear();
+    }
+
     // Calls visit(tile) for each map tile around the view with this top left tile that is uncovered
     // while the map is drawn shifted by this many pixels: those on the left if it is shifted right,
     // and so on. If the shift is a whole tile, some of them are just off the screen.
     template <class Visit>
     void each_uncovered_tile(df::coord2d top_left, DFHack::Coord2d<int32_t> shift,
                              Visit visit) const {
-        border.each_tile_around_view(top_left, [&](df::coord2d tile) {
-            const bool hidden =
-                (tile.x < top_left.x && shift.x <= 0) ||
-                (tile.x == top_left.x + border.view_dim_x && shift.x >= 0) ||
-                (tile.y < top_left.y && shift.y <= 0) ||
-                (tile.y == top_left.y + border.view_dim_y && shift.y >= 0);
-            if (!hidden)
-                visit(tile);
-        });
+        const int32_t column = shift.x > 0 ? -1 : border.view_dim_x;
+        const int32_t row = shift.y > 0 ? -1 : border.view_dim_y;
+        if (shift.x)
+            for (int32_t y = 0; y < border.view_dim_y; ++y)
+                visit(top_left + df::coord2d(column, y));
+        if (shift.y)
+            for (int32_t x = 0; x < border.view_dim_x; ++x)
+                visit(top_left + df::coord2d(x, row));
+        if (shift.x && shift.y)
+            visit(top_left + df::coord2d(column, row));
     }
 
     // The uncovered tiles that we have no graphics of: they are not in the border, nor were they in
     // the old view (what leaves the view goes in the border).
     //
-    // Only a diagonal scroll has such tiles, two for each tile it moves. Say the camera goes from
-    // (10, 10) to (11, 11) with a view of 20 by 20. Column 10 and row 10 still show at the left and
-    // the top of the screen, down to tile (10, 30) and across to tile (30, 10). The old view ended
-    // at column 29 and row 29, so it had neither of those two.
+    // A diagonal scroll has such tiles: one for each tile it moves along x and one for each along
+    // y. Say the camera goes from (10, 10) to (11, 11) with a view of 20 by 20. Column 10 and row
+    // 10 still show at the left and the top of the screen, down to tile (10, 30) and across to tile
+    // (30, 10). The old view ended at column 29 and row 29, so it had neither of those two. A
+    // straight scroll has them only if it moves more than a whole view in one frame.
     //
     // The caller gets their graphics and adds them to the border.
     std::vector<df::coord2d> missing_tiles(int32_t viewport_zoom_factor, df::coord2d old_top_left,

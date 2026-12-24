@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <utility>
 #include <vector>
 
@@ -36,11 +37,12 @@ struct view {
         fill_missing_tiles(px, py);
         if (x != px || y != py)
             camera_moved(px, py);
+        g.empty_border_if_caught_up();
     }
     // As the plugin does, before the tiles that left the view are copied.
     void fill_missing_tiles(int32_t from_x, int32_t from_y) {
         const auto missing = g.missing_tiles(zoom, df::coord2d(from_x, from_y), df::coord2d(x, y));
-        assert(missing.size() <= 2);
+        assert(missing.size() <= size_t(std::abs(x - from_x) + std::abs(y - from_y)));
         for (const auto &t : missing)
             g.border.graphics[t] = number(t.x, t.y);
         missing_filled += int(missing.size());
@@ -206,6 +208,9 @@ void test_diagonal() {
         s.check_cover();
     }
     assert(s.x == 113 && s.y == 113 && s.missing_filled == 2 * 13);
+    s.frame(0.1f, 0.1f, 45); // 4.5 tiles in one frame
+    s.check_cover();
+    assert(s.x == 117 && s.missing_filled == 2 * 17);
 }
 
 // Turning back again and again halfway through a tile, during a diagonal scroll, still draws the
@@ -262,6 +267,18 @@ void test_border_reset() {
     assert(s.g.border.graphics.empty());
 }
 
+// The border is kept while the map is behind the camera, and emptied when it has caught up.
+void test_border_at_rest() {
+    view s;
+    s.frame(0.025f, 0, 20);
+    s.frame(0, 0.025f, 20); // now only y is behind
+    assert(s.g.lag_x.tiles == 0 && s.g.lag_y.tiles != 0 && !s.g.border.graphics.empty());
+    s.frame(0.025f, 0, 20); // and now only x
+    assert(s.g.lag_x.tiles != 0 && s.g.lag_y.tiles == 0 && !s.g.border.graphics.empty());
+    s.frame(0, 0, 20);
+    assert(s.g.border.graphics.empty());
+}
+
 // A lag of half a tile to the right draws the map half a tile to the right: 16 pixels at zoom 128.
 void test_shift() {
     view s;
@@ -269,6 +286,17 @@ void test_shift() {
     s.g.lag_y.tiles = -0.25f;
     const auto normal = s.g.shift_px(128), closer = s.g.shift_px(192);
     assert(normal.x == 16 && normal.y == -8 && closer.x == 24 && closer.y == -12);
+
+    // It is rounded to the nearest pixel.
+    s.g.lag_x.tiles = 0.99f; // 31.68 pixels at zoom 128
+    s.g.lag_y.tiles = -0.01f;
+    assert(s.g.shift_px(128).x == 32 && s.g.shift_px(128).y == 0);
+    s.g.lag_x.tiles = 0.85f; // 21.9 pixels at zoom 103, where a tile is 25.75
+    assert(s.g.shift_px(103).x == 22);
+
+    s.g.lag_y.tiles = 0.5f;
+    s.g.jump_to_camera();
+    assert(s.g.lag_x.tiles == 0 && s.g.lag_y.tiles == 0);
 }
 
 // The minimap is redrawn at the first move, now and then during a scroll, and once at its end.
@@ -455,6 +483,7 @@ int main() {
     test_zigzag();
     test_border_after_any_move();
     test_border_reset();
+    test_border_at_rest();
     test_shift();
     test_minimap();
     test_keys();

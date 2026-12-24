@@ -332,8 +332,8 @@ template <class DfFill> void fill_missing_tile(int32_t x, int32_t y, DfFill df_f
     game->minimap.mustmake = mustmake;
 }
 
-// Runs between before_fill and DF's normal fill: puts the missing tiles in the border. Only a
-// diagonal scroll has them, also while the map catches up after it.
+// Runs between before_fill and DF's normal fill: puts the missing tiles in the border.
+// missing_tiles in scroll.h says when there are any.
 template <class DfFill> void fill_missing_tiles(DfFill df_fill) {
     std::vector<df::coord2d> missing;
     {
@@ -367,7 +367,7 @@ void after_fill() {
         map.border.reset(main->dim_x, main->dim_y);
     } else if (moved_during_fill) {
         // Something else moved the camera during the fill, so the lag and the border are for
-        // another place. Without a lag the border does not show.
+        // another place. Without a lag the border is emptied below.
         map.jump_to_camera();
     } else if (scrolled && camera != last_fill.camera) {
         map.border.camera_moved(last_fill.camera, camera, [](df::coord2d tile) {
@@ -378,6 +378,7 @@ void after_fill() {
             return graphics;
         });
     }
+    map.empty_border_if_caught_up();
     for (size_t s = 0; s < slots; ++s)
         last_fill.drawn[s] = drawn_vp(s) != nullptr;
     last_fill.valid = !moved_during_fill; // DF may have filled the arrays before or after that move

@@ -110,9 +110,7 @@ template <class Graphics> struct border_tiles {
 
     // The camera moved, and with it the top left tile of the view. Removes the tiles that do not
     // belong in the border of the new view, and adds those that do and that were in the old view.
-    // copy(view_index) must return the graphics of the tile that was at that index in the old view.
-    // DF's arrays go column by column, each from top to bottom: in a view of 20 by 20 tiles, the
-    // tile at x 2 and y 3 is at 2 * 20 + 3 = 43.
+    // copy(tile) must return the graphics of a map tile that was in the old view.
     template <class Copy>
     void camera_moved(df::coord2d old_top_left, df::coord2d new_top_left, Copy copy) {
         std::erase_if(graphics, [&](const auto &entry) {
@@ -120,11 +118,8 @@ template <class Graphics> struct border_tiles {
             return !belongs_in_border(new_top_left, tile);
         });
         each_tile_around_view(new_top_left, [&](df::coord2d tile) {
-            if (!in_view(old_top_left, tile))
-                return;
-            const int32_t view_index =
-                (tile.x - old_top_left.x) * view_dim_y + tile.y - old_top_left.y;
-            graphics[tile] = copy(size_t(view_index));
+            if (in_view(old_top_left, tile))
+                graphics[tile] = copy(tile);
         });
     }
 };

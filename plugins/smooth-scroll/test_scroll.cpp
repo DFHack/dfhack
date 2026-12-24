@@ -46,11 +46,11 @@ struct view {
         missing_filled += int(missing.size());
     }
     void camera_moved(int32_t from_x, int32_t from_y) {
-        std::vector<int32_t> shown(size_t(dim_x * dim_y));
-        for (int32_t i = 0; i < dim_x * dim_y; ++i)
-            shown[size_t(i)] = number(from_x + i / dim_y, from_y + i % dim_y);
-        g.border.camera_moved(df::coord2d(from_x, from_y), df::coord2d(x, y),
-                            [&](size_t view_index) { return shown.at(view_index); });
+        const df::coord2d from(from_x, from_y);
+        g.border.camera_moved(from, df::coord2d(x, y), [&](df::coord2d tile) {
+            assert(g.border.in_view(from, tile)); // DF's arrays have no other tiles
+            return number(tile.x, tile.y);
+        });
     }
 
     // Checks that the map covers the screen: every pixel drawn once, and each uncovered tile with

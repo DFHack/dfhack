@@ -119,19 +119,28 @@ struct viewport_tile {
 // The graphics of one map tile in each viewport; all 0 for a viewport that DF does not draw.
 using tile_graphics = std::array<viewport_tile, slots>;
 
+// Where a tile is in those arrays, for its place in the view: (0, 0) is the top left tile. They go
+// column by column, each from top to bottom: in a view of 20 by 20 tiles, (2, 3) is at
+// 2 * 20 + 3 = 43.
+size_t array_index(const df::graphic_viewportst *vp, df::coord2d place) {
+    return size_t(place.x * vp->dim_y + place.y);
+}
+
 // Reads a tile from the arrays that DF just filled.
-viewport_tile read_tile(const df::graphic_viewportst *vp, size_t view_index) {
+viewport_tile read_tile(const df::graphic_viewportst *vp, df::coord2d place) {
+    const size_t index = array_index(vp, place);
     viewport_tile tile;
-#define COPY(name) tile.name = vp->name[view_index];
+#define COPY(name) tile.name = vp->name[index];
     TILE_ARRAYS(COPY)
 #undef COPY
     return tile;
 }
 
 // Reads a tile from the _old arrays, which DF showed before its latest fill.
-viewport_tile read_old_tile(const df::graphic_viewportst *vp, size_t view_index) {
+viewport_tile read_old_tile(const df::graphic_viewportst *vp, df::coord2d place) {
+    const size_t index = array_index(vp, place);
     viewport_tile tile;
-#define COPY(name) tile.name = vp->name##_old[view_index];
+#define COPY(name) tile.name = vp->name##_old[index];
     TILE_ARRAYS(COPY)
 #undef COPY
     return tile;
@@ -306,7 +315,7 @@ template <class DfFill> void fill_missing_tile(int32_t x, int32_t y, DfFill df_f
 
     {
         std::lock_guard<std::mutex> lock(mtx);
-        const size_t middle = 4;
+        const df::coord2d middle(1, 1);
         auto &graphics = map.border.graphics[df::coord2d(x, y)];
         for (size_t s = 0; s < slots; ++s)
             if (const auto *vp = drawn_vp(s))
@@ -361,11 +370,11 @@ void after_fill() {
         // another place. Without a lag the border does not show.
         map.jump_to_camera();
     } else if (scrolled && camera != last_fill.camera) {
-        map.border.camera_moved(last_fill.camera, camera, [](size_t view_index) {
+        map.border.camera_moved(last_fill.camera, camera, [](df::coord2d tile) {
             tile_graphics graphics;
             for (size_t s = 0; s < slots; ++s)
                 if (last_fill.drawn[s] && drawn_vp(s)) // else its _old arrays hold some other view
-                    graphics[s] = read_old_tile(drawn_vp(s), view_index);
+                    graphics[s] = read_old_tile(drawn_vp(s), tile - last_fill.camera);
             return graphics;
         });
     }

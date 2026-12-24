@@ -108,8 +108,8 @@ template <class Graphics> struct border_tiles {
                tile.y >= df_camera.y - 1 && tile.y <= df_camera.y + view_dim_y;
     }
 
-    // Calls visit(tile) for each map tile that is around that df_view.
-    template <class Visit> void each_tile_around_df_view(df::coord2d df_camera, Visit visit) const {
+    // Calls visit(tile) for each tile of that df_view's border, also if we have no graphics of it.
+    template <class Visit> void each_df_view_border_tile(df::coord2d df_camera, Visit visit) const {
         for (int32_t x = -1; x <= view_dim_x; ++x) {
             visit(df_camera + df::coord2d(x, -1));
             visit(df_camera + df::coord2d(x, view_dim_y));
@@ -129,7 +129,7 @@ template <class Graphics> struct border_tiles {
             const auto &[tile, its_graphics] = entry;
             return !around_df_view(new_df_camera, tile);
         });
-        each_tile_around_df_view(new_df_camera, [&](df::coord2d tile) {
+        each_df_view_border_tile(new_df_camera, [&](df::coord2d tile) {
             if (in_df_view(old_df_camera, tile))
                 graphics[tile] = copy(tile);
         });

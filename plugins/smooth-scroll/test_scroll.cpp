@@ -18,39 +18,47 @@ namespace {
 
 constexpr int32_t dim_x = 25, dim_y = 17;
 
-// The view and the map as the plugin moves them, one call per frame. Each tile of the map has its
-// own number, so that a test can tell which one is drawn.
-struct view {
-    drawn_map<int32_t> g;
-    int32_t x = 100, y = 100;
+// DF's camera and the virtual camera as the plugin moves them, one call per frame. Each tile of
+// the map has its own number, so that a test can tell which one is drawn.
+struct cameras {
+    smooth_scroll::virtual_camera<int32_t> virtual_camera;
+    int32_t df_x = 100, df_y = 100;
     int32_t zoom = 32;
     int missing_filled = 0;
 
-    view() { g.border.reset(dim_x, dim_y); }
+    cameras() { virtual_camera.border.reset(dim_x, dim_y); }
     static int32_t number(int32_t tx, int32_t ty) { return (tx + 500) * 1000 + ty + 500; }
-    float drawn_x() const { return float(x) - g.x_axis.tiles_behind; }
-    float drawn_y() const { return float(y) - g.y_axis.tiles_behind; }
+    df::coord2d df_camera() const { return df::coord2d(df_x, df_y); }
+    float virtual_x() const { return float(df_x) - virtual_camera.x_axis.tiles_behind; }
     void frame(float vx, float vy, uint32_t ms) {
-        const int32_t px = x, py = y;
-        if (vx != 0) x = g.x_axis.scroll(x, vx, ms, -12, 179); else g.x_axis.catch_up(ms);
-        if (vy != 0) y = g.y_axis.scroll(y, vy, ms, -8, 183); else g.y_axis.catch_up(ms);
+        const int32_t px = df_x, py = df_y;
+        if (vx != 0)
+            df_x = virtual_camera.x_axis.scroll(df_x, vx, ms, -12, 179);
+        else
+            virtual_camera.x_axis.catch_up(ms);
+        if (vy != 0)
+            df_y = virtual_camera.y_axis.scroll(df_y, vy, ms, -8, 183);
+        else
+            virtual_camera.y_axis.catch_up(ms);
         fill_missing_tiles(px, py);
-        if (x != px || y != py)
-            view_moved(px, py);
-        g.empty_border_if_caught_up();
+        if (df_x != px || df_y != py)
+            df_camera_moved(px, py);
+        virtual_camera.empty_border_if_caught_up();
     }
     // As the plugin does, before the tiles that left the view are copied.
     void fill_missing_tiles(int32_t from_x, int32_t from_y) {
-        const auto missing = g.missing_tiles(zoom, df::coord2d(from_x, from_y), df::coord2d(x, y));
-        assert(missing.size() <= size_t(std::abs(x - from_x) + std::abs(y - from_y)));
+        const auto missing =
+            virtual_camera.missing_tiles(zoom, df::coord2d(from_x, from_y), df_camera());
+        assert(missing.size() <= size_t(std::abs(df_x - from_x) + std::abs(df_y - from_y)));
         for (const auto &t : missing)
-            g.border.graphics[t] = number(t.x, t.y);
+            virtual_camera.border.graphics[t] = number(t.x, t.y);
         missing_filled += int(missing.size());
     }
-    void view_moved(int32_t from_x, int32_t from_y) {
-        const df::coord2d from(from_x, from_y);
-        g.border.view_moved(from, df::coord2d(x, y), [&](df::coord2d tile) {
-            assert(g.border.in_view(from, tile)); // DF's arrays have no other tiles
+    void df_camera_moved(int32_t from_x, int32_t from_y) {
+        const df::coord2d old_df_camera(from_x, from_y);
+        virtual_camera.border.df_camera_moved(old_df_camera, df_camera(), [&](df::coord2d tile) {
+            // DF's arrays have no other tiles.
+            assert(virtual_camera.border.in_view(old_df_camera, tile));
             return number(tile.x, tile.y);
         });
     }
@@ -58,7 +66,7 @@ struct view {
     // Checks that the map covers the screen: every pixel drawn once, and each uncovered tile with
     // the right graphics.
     void check_cover() {
-        const auto shift = g.shift_px(zoom);
+        const auto shift = virtual_camera.shift_px(zoom);
         const int32_t t = tile_start_px(zoom, 1);
         const int32_t w = tile_start_px(zoom, dim_x), h = tile_start_px(zoom, dim_y);
         std::vector<uint8_t> drawn(size_t(w * h), 0);
@@ -75,10 +83,10 @@ struct view {
                 if (px > -t && px < w && py > -t && py < h)
                     mark(px, py);
             }
-        g.each_uncovered_tile(df::coord2d(x, y), shift, [&](df::coord2d tile) {
-            mark(shift.x + tile_start_px(zoom, tile.x - x),
-                 shift.y + tile_start_px(zoom, tile.y - y));
-            assert(g.border.graphics.at(tile) == number(tile.x, tile.y));
+        virtual_camera.each_uncovered_tile(df_camera(), shift, [&](df::coord2d tile) {
+            mark(shift.x + tile_start_px(zoom, tile.x - df_x),
+                 shift.y + tile_start_px(zoom, tile.y - df_y));
+            assert(virtual_camera.border.graphics.at(tile) == number(tile.x, tile.y));
         });
         for (const auto d : drawn)
             assert(d);
@@ -96,76 +104,78 @@ void test_tile_spacing() {
         assert(tile_start_px(zoom, -1) + tile_start_px(zoom, 1) == 0);
 }
 
-// Held: the map moves at the set speed from the first frame, the view under a tile ahead.
+// Held: the virtual camera moves at the set speed from the first frame, DF's under a tile ahead.
 // Let go: it goes on at that speed to the next whole tile and no further.
 void test_held_key_moves_the_map() {
     for (const float v : {0.008f, -0.008f, 0.025f, -0.025f, 0.1f})
         for (const uint32_t ms : {7u, 20u, 50u})
             for (int frames = 1; frames < 15; ++frames) {
-                view s;
+                cameras s;
                 for (int i = 1; i <= frames; ++i) {
                     s.frame(v, 0, ms);
-                    assert(near(s.drawn_x(), 100 + v * float(ms) * float(i)));
-                    assert(s.g.x_axis.tiles_behind * (v > 0 ? 1 : -1) > -2e-3f);
-                    assert(std::fabs(s.g.x_axis.tiles_behind) < 1);
+                    assert(near(s.virtual_x(), 100 + v * float(ms) * float(i)));
+                    assert(s.virtual_camera.x_axis.tiles_behind * (v > 0 ? 1 : -1) > -2e-3f);
+                    assert(std::fabs(s.virtual_camera.x_axis.tiles_behind) < 1);
                     s.check_cover();
                 }
-                const int32_t end = s.x;
-                const float from = s.drawn_x();
+                const int32_t end = s.df_x;
+                const float from = s.virtual_x();
                 s.frame(0, 0, 1);
-                assert(near(std::fabs(s.drawn_x() - from),
+                assert(near(std::fabs(s.virtual_x() - from),
                             std::min(std::fabs(v), std::fabs(float(end) - from))));
                 s.frame(0, 0, 1000);
-                assert(s.x == end && s.g.x_axis.tiles_behind == 0 && s.y == 100);
+                assert(s.df_x == end && s.virtual_camera.x_axis.tiles_behind == 0 && s.df_y == 100);
                 assert(s.missing_filled == 0); // only a diagonal scroll has them
             }
 }
 
-// Turning back starts from where the map is drawn.
+// Turning back starts from where the virtual camera is.
 void test_turning_back() {
-    view s;
+    cameras s;
     for (int i = 0; i < 5; ++i)
         s.frame(0.025f, 0, 20);
     s.frame(0.025f, 0, 8); // 2.7 tiles
     s.frame(-0.025f, 0, 8);
-    assert(near(s.drawn_x(), 102.5f) && s.x == 102 && near(s.g.x_axis.tiles_behind, -0.5f));
+    assert(near(s.virtual_x(), 102.5f) && s.df_x == 102);
+    assert(near(s.virtual_camera.x_axis.tiles_behind, -0.5f));
     s.check_cover();
-    s.frame(0.025f, 0, 0); // no time passed: the map stands still
-    assert(near(s.drawn_x(), 102.5f) && s.x == 103);
+    s.frame(0.025f, 0, 0); // no time passed: the virtual camera stands still
+    assert(near(s.virtual_x(), 102.5f) && s.df_x == 103);
 }
 
-// The map stops at DF's limit. One that is already past it is not pulled back, and stops at the
-// next whole tile.
+// The virtual camera stops at DF's limit. If it is already past that, it is not pulled back,
+// and stops at the next whole tile.
 void test_map_edge() {
-    view s;
+    cameras s;
     for (int i = 0; i < 400; ++i)
         s.frame(0.025f, -0.025f, 20);
-    assert(s.x == 179 && s.y == -8 && s.g.x_axis.tiles_behind == 0 && s.g.y_axis.tiles_behind == 0);
-    s.x = 185;
+    assert(s.df_x == 179 && s.df_y == -8);
+    assert(s.virtual_camera.x_axis.tiles_behind == 0 && s.virtual_camera.y_axis.tiles_behind == 0);
+    s.df_x = 185;
     s.frame(0.025f, 0, 20);
-    assert(s.x == 185 && s.g.x_axis.tiles_behind == 0);
+    assert(s.df_x == 185 && s.virtual_camera.x_axis.tiles_behind == 0);
     s.frame(-0.025f, 0, 20);
-    assert(s.x == 184 && near(s.drawn_x(), 184.5f));
-    s.frame(0.025f, 0, 10); // turning back there does not make the map jump
-    assert(near(s.drawn_x(), 184.75f));
+    assert(s.df_x == 184 && near(s.virtual_x(), 184.5f));
+    s.frame(0.025f, 0, 10); // turning back there does not make it jump
+    assert(near(s.virtual_x(), 184.75f));
     s.frame(0.025f, 0, 20); // and it stops on a whole tile
-    assert(s.x == 185 && s.g.x_axis.tiles_behind == 0);
+    assert(s.df_x == 185 && s.virtual_camera.x_axis.tiles_behind == 0);
     s = {};
-    s.x = -20;
+    s.df_x = -20;
     s.frame(-0.025f, 0, 20);
-    assert(s.x == -20 && s.g.x_axis.tiles_behind == 0);
+    assert(s.df_x == -20 && s.virtual_camera.x_axis.tiles_behind == 0);
     s.frame(0.025f, 0, 20);
     s.frame(-0.025f, 0, 10);
-    assert(near(s.drawn_x(), -19.75f));
+    assert(near(s.virtual_x(), -19.75f));
     s.frame(-0.025f, 0, 20);
-    assert(s.x == -20 && s.g.x_axis.tiles_behind == 0);
+    assert(s.df_x == -20 && s.virtual_camera.x_axis.tiles_behind == 0);
 }
 
-// The map also moves many tiles in one frame: 40 at 400 tiles per second and 100 ms.
+// The virtual camera also moves many tiles in one frame: 40 at 400 tiles per second and 100 ms.
 void test_big_step() {
-    view s;
+    cameras s;
     s.frame(0.4f, 0, 100);
-    assert(s.x == 140 && near(s.drawn_x(), 140));
+    assert(s.df_x == 140 && near(s.virtual_x(), 140));
     s.check_cover();
 }
 
@@ -177,7 +187,7 @@ void test_random_scrolling() {
         return (seed >> 8) % n;
     };
     for (const int32_t zoom : {16, 20, 32}) {
-        view s;
+        cameras s;
         s.zoom = zoom;
         int vx = 0, vy = 0;
         for (int i = 0; i < 4000; ++i) {
@@ -191,41 +201,42 @@ void test_random_scrolling() {
     }
 }
 
-// After the key is let go the map catches up at the speed it had last, not at an earlier one.
+// After the key is let go the virtual camera catches up at the speed it had last, not at an earlier
+// one.
 void test_catch_up_speed() {
-    view s;
+    cameras s;
     s.frame(0.024f, 0, 10); // fast, with Shift
     s.frame(0.012f, 0, 10); // Shift is let go
     s.frame(0, 0, 10);      // and the other key too
-    assert(std::fabs(s.drawn_x() - 100.48f) < 0.001f);
+    assert(std::fabs(s.virtual_x() - 100.48f) < 0.001f);
 }
 
-// The slowest speed, 1 tile per second, also moves the map when a frame takes only 1 ms.
+// The slowest speed, 1 tile per second, also moves the virtual camera when a frame takes 1 ms.
 void test_slowest_speed() {
-    view s;
+    cameras s;
     for (int i = 0; i < 1000; ++i)
         s.frame(0.001f, 0, 1);
-    assert(std::fabs(s.drawn_x() - 101) < 0.01f);
+    assert(std::fabs(s.virtual_x() - 101) < 0.01f);
 }
 
 // A steady diagonal scroll has two missing tiles for each tile it moves, each filled in once.
 void test_diagonal() {
-    view s;
+    cameras s;
     for (int i = 0; i < 100; ++i) {
         s.frame(0.0121f, 0.0121f, 10);
         s.check_cover();
     }
-    assert(s.x == 113 && s.y == 113 && s.missing_filled == 2 * 13);
+    assert(s.df_x == 113 && s.df_y == 113 && s.missing_filled == 2 * 13);
     s.frame(0.1f, 0.1f, 45); // 4.5 tiles in one frame
     s.check_cover();
-    assert(s.x == 117 && s.missing_filled == 2 * 17);
+    assert(s.df_x == 117 && s.missing_filled == 2 * 17);
 }
 
 // Turning back again and again halfway through a tile, during a diagonal scroll, still draws the
 // row that the move down took out of view.
 void test_zigzag() {
-    view s;
-    s.frame(0.025f, 0, 20);  // the view is at 101
+    cameras s;
+    s.frame(0.025f, 0, 20);  // DF's camera is at 101
     s.frame(0, 0.001f, 20);  // and one down
     for (int i = 0; i < 10; ++i) {
         s.frame(-0.025f, 0.001f, 20);
@@ -233,10 +244,10 @@ void test_zigzag() {
         s.frame(0.025f, 0.001f, 20);
         s.check_cover();
     }
-    assert(s.y == 101 && s.g.y_axis.tiles_behind > 0.5f);
+    assert(s.df_y == 101 && s.virtual_camera.y_axis.tiles_behind > 0.5f);
 }
 
-// Any move of the view, also past the edge of the map and of more than a view, copies the right
+// Any move of DF's camera, also past the edge of the map and of more than a view, copies the right
 // tiles.
 void test_border_after_any_move() {
     uint32_t seed = 1;
@@ -244,71 +255,73 @@ void test_border_after_any_move() {
         seed = seed * 1103515245u + 12345u;
         return int32_t((seed >> 8) % n);
     };
-    view s;
-    s.x = s.y = 0;
+    cameras s;
+    s.df_x = s.df_y = 0;
     for (int i = 0; i < 20000; ++i) {
-        const int32_t from_x = s.x, from_y = s.y, most = i % 10 ? 3 : 40;
-        s.x = std::clamp(from_x + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
-        s.y = std::clamp(from_y + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
-        s.view_moved(from_x, from_y);
-        for (const auto &[tile, graphics] : s.g.border.graphics) // only tiles next to the view
-            assert(tile.x >= s.x - 1 && tile.x <= s.x + dim_x && tile.y >= s.y - 1 &&
-                   tile.y <= s.y + dim_y && !s.g.border.in_view(df::coord2d(s.x, s.y), tile));
-        for (int32_t tx = s.x - 1; tx < s.x + dim_x + 1; ++tx)
-            for (int32_t ty = s.y - 1; ty < s.y + dim_y + 1; ++ty) {
+        const int32_t from_x = s.df_x, from_y = s.df_y, most = i % 10 ? 3 : 40;
+        s.df_x = std::clamp(from_x + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
+        s.df_y = std::clamp(from_y + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
+        s.df_camera_moved(from_x, from_y);
+        // Only tiles next to the view.
+        for (const auto &[tile, graphics] : s.virtual_camera.border.graphics)
+            assert(tile.x >= s.df_x - 1 && tile.x <= s.df_x + dim_x && tile.y >= s.df_y - 1 &&
+                   tile.y <= s.df_y + dim_y &&
+                   !s.virtual_camera.border.in_view(s.df_camera(), tile));
+        for (int32_t tx = s.df_x - 1; tx < s.df_x + dim_x + 1; ++tx)
+            for (int32_t ty = s.df_y - 1; ty < s.df_y + dim_y + 1; ++ty) {
                 const auto in = [&](int32_t vx, int32_t vy) {
                     return tx >= vx && tx < vx + dim_x && ty >= vy && ty < vy + dim_y;
                 };
-                const auto found = s.g.border.graphics.find(df::coord2d(tx, ty));
-                const bool known = found != s.g.border.graphics.end();
-                assert(known || in(s.x, s.y) || !in(from_x, from_y));
-                assert(!known || found->second == view::number(tx, ty));
+                const auto found = s.virtual_camera.border.graphics.find(df::coord2d(tx, ty));
+                const bool known = found != s.virtual_camera.border.graphics.end();
+                assert(known || in(s.df_x, s.df_y) || !in(from_x, from_y));
+                assert(!known || found->second == cameras::number(tx, ty));
             }
     }
 }
 
 // Nothing is left of a border that is reset.
 void test_border_reset() {
-    view s;
+    cameras s;
     s.frame(0.025f, 0, 20);
-    assert(!s.g.border.graphics.empty());
-    s.g.border.reset(dim_x, dim_y);
-    assert(s.g.border.graphics.empty());
+    assert(!s.virtual_camera.border.graphics.empty());
+    s.virtual_camera.border.reset(dim_x, dim_y);
+    assert(s.virtual_camera.border.graphics.empty());
 }
 
-// The border is kept while the map is behind the view, and emptied when it has caught up.
+// The border is kept while the virtual camera is behind, and emptied when it has caught up.
 void test_border_at_rest() {
-    view s;
+    cameras s;
     s.frame(0.025f, 0, 20);
     s.frame(0, 0.025f, 20); // now only y is behind
-    assert(s.g.x_axis.tiles_behind == 0 && s.g.y_axis.tiles_behind != 0);
-    assert(!s.g.border.graphics.empty());
+    assert(s.virtual_camera.x_axis.tiles_behind == 0 && s.virtual_camera.y_axis.tiles_behind != 0);
+    assert(!s.virtual_camera.border.graphics.empty());
     s.frame(0.025f, 0, 20); // and now only x
-    assert(s.g.x_axis.tiles_behind != 0 && s.g.y_axis.tiles_behind == 0);
-    assert(!s.g.border.graphics.empty());
+    assert(s.virtual_camera.x_axis.tiles_behind != 0 && s.virtual_camera.y_axis.tiles_behind == 0);
+    assert(!s.virtual_camera.border.graphics.empty());
     s.frame(0, 0, 20);
-    assert(s.g.border.graphics.empty());
+    assert(s.virtual_camera.border.graphics.empty());
 }
 
-// If the view position is half a tile to the right of the drawn position, the map is drawn half a
+// If DF's camera is half a tile to the right of the virtual camera, DF's picture is drawn half a
 // tile to the right: 16 pixels at zoom 128.
 void test_shift() {
-    view s;
-    s.g.x_axis.tiles_behind = 0.5f;
-    s.g.y_axis.tiles_behind = -0.25f;
-    const auto normal = s.g.shift_px(128), closer = s.g.shift_px(192);
+    cameras s;
+    s.virtual_camera.x_axis.tiles_behind = 0.5f;
+    s.virtual_camera.y_axis.tiles_behind = -0.25f;
+    const auto normal = s.virtual_camera.shift_px(128), closer = s.virtual_camera.shift_px(192);
     assert(normal.x == 16 && normal.y == -8 && closer.x == 24 && closer.y == -12);
 
     // It is rounded to the nearest pixel.
-    s.g.x_axis.tiles_behind = 0.99f; // 31.68 pixels at zoom 128
-    s.g.y_axis.tiles_behind = -0.01f;
-    assert(s.g.shift_px(128).x == 32 && s.g.shift_px(128).y == 0);
-    s.g.x_axis.tiles_behind = 0.85f; // 21.9 pixels at zoom 103, where a tile is 25.75
-    assert(s.g.shift_px(103).x == 22);
+    s.virtual_camera.x_axis.tiles_behind = 0.99f; // 31.68 pixels at zoom 128
+    s.virtual_camera.y_axis.tiles_behind = -0.01f;
+    assert(s.virtual_camera.shift_px(128).x == 32 && s.virtual_camera.shift_px(128).y == 0);
+    s.virtual_camera.x_axis.tiles_behind = 0.85f; // 21.9 pixels at zoom 103, where a tile is 25.75
+    assert(s.virtual_camera.shift_px(103).x == 22);
 
-    s.g.y_axis.tiles_behind = 0.5f;
-    s.g.jump_to_view();
-    assert(s.g.x_axis.tiles_behind == 0 && s.g.y_axis.tiles_behind == 0);
+    s.virtual_camera.y_axis.tiles_behind = 0.5f;
+    s.virtual_camera.jump_to_df_camera();
+    assert(s.virtual_camera.x_axis.tiles_behind == 0 && s.virtual_camera.y_axis.tiles_behind == 0);
 }
 
 // The minimap is redrawn at the first move, now and then during a scroll, and once at its end.
@@ -319,7 +332,7 @@ void test_minimap() {
         n += m.next_frame(true, true, now);
     assert(n == 5 && m.next_frame(false, false, 1960) && !m.next_frame(false, false, 2400));
     assert(m.next_frame(true, true, 3000) && !m.next_frame(false, true, 3300));
-    // The view stands still at the edge of the map while the key is still held.
+    // DF's camera stands still at the edge of the map while the key is still held.
     assert(m.next_frame(true, true, 4000) && !m.next_frame(true, true, 4100));
     assert(m.next_frame(false, true, 4200));
 }
@@ -358,7 +371,7 @@ void test_keys() {
         h.next_frame();
     assert(!h.start_scroll(left, true)); // only Shift is down
 
-    // A tap moves the map for one frame, also if it is over before DF handles it or
+    // A tap moves the virtual camera for one frame, also if it is over before DF handles it or
     // before the next frame.
     for (const bool late : {false, true}) {
         h = {};

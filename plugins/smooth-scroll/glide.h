@@ -95,6 +95,14 @@ template <class Graphics> struct border_tiles {
                tile.y >= view.y && tile.y < view.y + view_dim_y;
     }
 
+    // Whether a map tile belongs in the border of that view: exactly one tile outside it, corners
+    // included.
+    bool belongs_in_border(df::coord2d view, df::coord2d tile) const {
+        return !in_view(view, tile) &&
+               tile.x >= view.x - 1 && tile.x <= view.x + view_dim_x &&
+               tile.y >= view.y - 1 && tile.y <= view.y + view_dim_y;
+    }
+
     // The camera moved: the top left tile of the view was old_view and is now new_view. Removes the
     // tiles that are not next to the new view, and adds those next to it that were in the old view.
     // copy(view_index) must return the graphics of the tile that was at that index in the old view.
@@ -104,9 +112,7 @@ template <class Graphics> struct border_tiles {
     void camera_moved(df::coord2d old_view, df::coord2d new_view, Copy copy) {
         std::erase_if(graphics, [&](const auto &entry) {
             const df::coord2d tile = entry.first;
-            return in_view(new_view, tile) ||
-                   tile.x < new_view.x - 1 || tile.x > new_view.x + view_dim_x ||
-                   tile.y < new_view.y - 1 || tile.y > new_view.y + view_dim_y;
+            return !belongs_in_border(new_view, tile);
         });
         each_tile_around_view(view_dim_x, view_dim_y, [&](int32_t x, int32_t y) {
             const df::coord2d tile = new_view + df::coord2d(x, y);

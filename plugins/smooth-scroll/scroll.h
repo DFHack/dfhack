@@ -251,8 +251,8 @@ struct axis_lag {
     // The held keys do not move the map along this axis: it moves on towards the camera for
     // elapsed_ms, and stops there.
     void catch_up(uint32_t elapsed_ms) {
-        const float distance = std::min(catch_up_speed * float(elapsed_ms), std::fabs(tiles));
-        tiles -= std::copysign(distance, tiles);
+        const float step = catch_up_speed * float(elapsed_ms);
+        tiles -= std::clamp(tiles, -step, step);
     }
 
     // A key is held: the map moves at velocity (in tiles per ms, below 0 for left or up, never 0)

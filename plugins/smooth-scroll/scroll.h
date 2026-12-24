@@ -117,7 +117,7 @@ template <class Graphics> struct border_tiles {
     template <class Copy>
     void camera_moved(df::coord2d old_top_left, df::coord2d new_top_left, Copy copy) {
         std::erase_if(graphics, [&](const auto &entry) {
-            const df::coord2d tile = entry.first;
+            const auto &[tile, its_graphics] = entry;
             return !belongs_in_border(new_top_left, tile);
         });
         each_tile_around_view(view_dim_x, view_dim_y, [&](int32_t x, int32_t y) {

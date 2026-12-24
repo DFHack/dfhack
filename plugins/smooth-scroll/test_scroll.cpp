@@ -134,7 +134,8 @@ void test_turning_back() {
     assert(near(s.map_x(), 102.5f) && s.x == 103);
 }
 
-// The map stops at DF's limit, and one that is already past it is not pulled back.
+// The map stops at DF's limit. One that is already past it is not pulled back, and stops at the
+// next whole tile.
 void test_map_edge() {
     view s;
     for (int i = 0; i < 400; ++i)
@@ -145,10 +146,17 @@ void test_map_edge() {
     assert(s.x == 185 && s.g.lag_x.tiles == 0);
     s.frame(-0.025f, 0, 20);
     assert(s.x == 184 && near(s.map_x(), 184.5f));
-    s.frame(0.025f, 0, 20); // turning back there does not make the map jump
-    assert(near(s.map_x(), 184.5f));
+    s.frame(0.025f, 0, 10); // turning back there does not make the map jump
+    assert(near(s.map_x(), 184.75f));
+    s.frame(0.025f, 0, 20); // and it stops on a whole tile
+    assert(s.x == 185 && s.g.lag_x.tiles == 0);
     s = {};
     s.x = -20;
+    s.frame(-0.025f, 0, 20);
+    assert(s.x == -20 && s.g.lag_x.tiles == 0);
+    s.frame(0.025f, 0, 20);
+    s.frame(-0.025f, 0, 10);
+    assert(near(s.map_x(), -19.75f));
     s.frame(-0.025f, 0, 20);
     assert(s.x == -20 && s.g.lag_x.tiles == 0);
 }

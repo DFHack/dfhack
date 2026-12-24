@@ -6,8 +6,9 @@
 // whole tile, so when it scrolls, the map jumps from tile to tile. This plugin also shows the
 // places in between. The words used below:
 //   map             all tiles of the level the player looks at; "the map moves" means on screen
-//   view            the part of the map that DF has the graphics of: a rectangle of whole tiles, as
-//                   many as fill the screen
+//   view            the part of the map that DF has the graphics of for this frame: a rectangle of
+//                   tiles that fills the screen. DF does not support fractional tiles here: the
+//                   view always starts at a whole tile
 //   view position   the tile at the top left of the view (window_x and window_y); always whole
 //                   numbers, such as 11
 //   drawn position  the place on the map that is at the top left of the screen; can be fractional,

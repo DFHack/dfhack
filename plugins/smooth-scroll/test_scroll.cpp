@@ -21,12 +21,13 @@ constexpr int32_t dim_x = 25, dim_y = 17;
 // DF's camera and the virtual camera as the plugin moves them, one call per frame. Each tile of
 // the map has its own number, so that a test can tell which one is drawn.
 struct cameras {
-    smooth_scroll::virtual_camera<int32_t> virtual_camera;
+    smooth_scroll::virtual_camera virtual_camera;
+    border_tiles<int32_t> border;
     int32_t df_x = 100, df_y = 100;
     int32_t zoom = 32;
     int missing_filled = 0;
 
-    cameras() { virtual_camera.border.reset(dim_x, dim_y); }
+    cameras() { border.reset(dim_x, dim_y); }
     static int32_t number(int32_t tx, int32_t ty) { return (tx + 500) * 1000 + ty + 500; }
     df::coord2d df_camera() const { return df::coord2d(df_x, df_y); }
     float virtual_x() const { return float(df_x) - virtual_camera.x_axis.tiles_behind; }
@@ -39,22 +40,23 @@ struct cameras {
         fill_missing_tiles(px, py);
         if (df_x != px || df_y != py)
             df_camera_moved(px, py);
-        virtual_camera.empty_border_if_caught_up();
+        if (virtual_camera.caught_up())
+            border.graphics.clear();
     }
     // As the plugin does, before the tiles that left df_view are copied.
     void fill_missing_tiles(int32_t from_x, int32_t from_y) {
-        const auto missing =
-            virtual_camera.missing_tiles(zoom, df::coord2d(from_x, from_y), df_camera());
+        const auto missing = border.missing_tiles(virtual_camera.shift_px(zoom),
+                                                  df::coord2d(from_x, from_y), df_camera());
         assert(missing.size() <= size_t(std::abs(df_x - from_x) + std::abs(df_y - from_y)));
         for (const auto &t : missing)
-            virtual_camera.border.graphics[t] = number(t.x, t.y);
+            border.graphics[t] = number(t.x, t.y);
         missing_filled += int(missing.size());
     }
     void df_camera_moved(int32_t from_x, int32_t from_y) {
         const df::coord2d old_df_camera(from_x, from_y);
-        virtual_camera.border.df_camera_moved(old_df_camera, df_camera(), [&](df::coord2d tile) {
+        border.df_camera_moved(old_df_camera, df_camera(), [&](df::coord2d tile) {
             // DF's arrays have no other tiles.
-            assert(virtual_camera.border.in_df_view(old_df_camera, tile));
+            assert(border.in_df_view(old_df_camera, tile));
             return number(tile.x, tile.y);
         });
     }
@@ -79,10 +81,10 @@ struct cameras {
                 if (px > -t && px < w && py > -t && py < h)
                     mark(px, py);
             }
-        virtual_camera.each_uncovered_tile(df_camera(), shift, [&](df::coord2d tile) {
+        border.each_uncovered_tile(df_camera(), shift, [&](df::coord2d tile) {
             mark(shift.x + tile_start_px(zoom, tile.x - df_x),
                  shift.y + tile_start_px(zoom, tile.y - df_y));
-            assert(virtual_camera.border.graphics.at(tile) == number(tile.x, tile.y));
+            assert(border.graphics.at(tile) == number(tile.x, tile.y));
         });
         for (const auto d : drawn)
             assert(d);
@@ -259,17 +261,17 @@ void test_border_after_any_move() {
         s.df_y = std::clamp(from_y + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
         s.df_camera_moved(from_x, from_y);
         // Only tiles next to df_view.
-        for (const auto &[tile, graphics] : s.virtual_camera.border.graphics)
+        for (const auto &[tile, graphics] : s.border.graphics)
             assert(tile.x >= s.df_x - 1 && tile.x <= s.df_x + dim_x && tile.y >= s.df_y - 1 &&
                    tile.y <= s.df_y + dim_y &&
-                   !s.virtual_camera.border.in_df_view(s.df_camera(), tile));
+                   !s.border.in_df_view(s.df_camera(), tile));
         for (int32_t tx = s.df_x - 1; tx < s.df_x + dim_x + 1; ++tx)
             for (int32_t ty = s.df_y - 1; ty < s.df_y + dim_y + 1; ++ty) {
                 const auto in = [&](int32_t vx, int32_t vy) {
                     return tx >= vx && tx < vx + dim_x && ty >= vy && ty < vy + dim_y;
                 };
-                const auto found = s.virtual_camera.border.graphics.find(df::coord2d(tx, ty));
-                const bool known = found != s.virtual_camera.border.graphics.end();
+                const auto found = s.border.graphics.find(df::coord2d(tx, ty));
+                const bool known = found != s.border.graphics.end();
                 assert(known || in(s.df_x, s.df_y) || !in(from_x, from_y));
                 assert(!known || found->second == cameras::number(tx, ty));
             }
@@ -280,9 +282,9 @@ void test_border_after_any_move() {
 void test_border_reset() {
     cameras s;
     s.frame(0.025f, 0, 20);
-    assert(!s.virtual_camera.border.graphics.empty());
-    s.virtual_camera.border.reset(dim_x, dim_y);
-    assert(s.virtual_camera.border.graphics.empty());
+    assert(!s.border.graphics.empty());
+    s.border.reset(dim_x, dim_y);
+    assert(s.border.graphics.empty());
 }
 
 // The border is kept while the virtual camera is behind, and emptied when it has caught up.
@@ -291,12 +293,12 @@ void test_border_at_rest() {
     s.frame(0.025f, 0, 20);
     s.frame(0, 0.025f, 20); // now only y is behind
     assert(s.virtual_camera.x_axis.tiles_behind == 0 && s.virtual_camera.y_axis.tiles_behind != 0);
-    assert(!s.virtual_camera.border.graphics.empty());
+    assert(!s.border.graphics.empty());
     s.frame(0.025f, 0, 20); // and now only x
     assert(s.virtual_camera.x_axis.tiles_behind != 0 && s.virtual_camera.y_axis.tiles_behind == 0);
-    assert(!s.virtual_camera.border.graphics.empty());
+    assert(!s.border.graphics.empty());
     s.frame(0, 0, 20);
-    assert(s.virtual_camera.border.graphics.empty());
+    assert(s.border.graphics.empty());
 }
 
 // If DF's camera is half a tile to the right of the virtual camera, DF's picture is drawn half a

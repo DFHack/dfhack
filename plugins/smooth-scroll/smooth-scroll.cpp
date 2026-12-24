@@ -158,7 +158,8 @@ void point_viewport_at(viewport_tile &tile, df::graphic_viewportst &vp) {
 // DF already keeps the array fill (simulation thread) and the draw (render thread) apart;
 // the mutex makes that certain for this state.
 std::mutex mtx;
-smooth_scroll::virtual_camera<tile_graphics> virtual_camera;
+smooth_scroll::virtual_camera virtual_camera;
+smooth_scroll::border_tiles<tile_graphics> border;
 smooth_scroll::minimap_redraw minimap;
 std::mutex key_mtx; // for held: a key event can come in while the feed hook runs
 smooth_scroll::held_keys held;
@@ -316,7 +317,7 @@ template <class DfFill> void fill_missing_tile(int32_t x, int32_t y, DfFill df_f
     {
         std::lock_guard<std::mutex> lock(mtx);
         const df::coord2d middle(1, 1);
-        auto &graphics = virtual_camera.border.graphics[df::coord2d(x, y)];
+        auto &graphics = border.graphics[df::coord2d(x, y)];
         for (size_t s = 0; s < slots; ++s)
             if (const auto *vp = drawn_vp(s))
                 graphics[s] = read_tile(vp, middle);
@@ -341,8 +342,8 @@ template <class DfFill> void fill_missing_tiles(DfFill df_fill) {
         if (!gps->main_viewport ||
             !last_fill.same_size(last_fill.viewport_zoom_factor, gps->main_viewport))
             return;
-        missing = virtual_camera.missing_tiles(last_fill.viewport_zoom_factor, last_fill.df_camera,
-                                               df_camera_now());
+        missing = border.missing_tiles(virtual_camera.shift_px(last_fill.viewport_zoom_factor),
+                                       last_fill.df_camera, df_camera_now());
     }
     for (const auto &tile : missing)
         fill_missing_tile(tile.x, tile.y, df_fill);
@@ -366,13 +367,13 @@ void after_fill() {
                                   now - last_fill.ms < stale_ms;
     if (!last_fill_usable) {
         virtual_camera.jump_to_df_camera();
-        virtual_camera.border.reset(main->dim_x, main->dim_y);
+        border.reset(main->dim_x, main->dim_y);
     } else if (moved_during_fill) {
         // Something else moved DF's camera during the fill, so how far behind it we are and the
         // border are for another place. With both cameras together the border is emptied below.
         virtual_camera.jump_to_df_camera();
     } else if (scrolled && df_camera != last_fill.df_camera) {
-        virtual_camera.border.df_camera_moved(last_fill.df_camera, df_camera, [](df::coord2d tile) {
+        border.df_camera_moved(last_fill.df_camera, df_camera, [](df::coord2d tile) {
             tile_graphics graphics;
             for (size_t s = 0; s < slots; ++s)
                 if (last_fill.drawn[s] && drawn_vp(s)) // else its _old arrays hold other tiles
@@ -380,7 +381,9 @@ void after_fill() {
             return graphics;
         });
     }
-    virtual_camera.empty_border_if_caught_up();
+    // Once caught up, no tile is uncovered, and the graphics would be old by the next scroll.
+    if (virtual_camera.caught_up())
+        border.graphics.clear();
     for (size_t s = 0; s < slots; ++s)
         last_fill.drawn[s] = drawn_vp(s) != nullptr;
     last_fill.valid = !moved_during_fill; // DF may have filled the arrays before or after that move
@@ -552,9 +555,9 @@ struct renderer_hook : df::renderer_2d_base {
         INTERPOSE_NEXT(update_full_viewport)(vp);
         df::graphic_viewportst one_tile;
         one_tile.flag = vp->flag; // whether DF shows water and magma depths as numbers
-        virtual_camera.each_uncovered_tile(last_fill.df_camera, shift, [&](df::coord2d tile) {
-            const auto found = virtual_camera.border.graphics.find(tile);
-            if (found == virtual_camera.border.graphics.end())
+        border.each_uncovered_tile(last_fill.df_camera, shift, [&](df::coord2d tile) {
+            const auto found = border.graphics.find(tile);
+            if (found == border.graphics.end())
                 return;
             point_viewport_at(found->second[size_t(slot)], one_tile);
             const df::coord2d place = tile - last_fill.df_camera;

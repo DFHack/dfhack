@@ -36,9 +36,10 @@
 //
 // In this file:
 //   tile_start_px   where a tile starts on screen
-//   border_tiles    the graphics of the tiles in the border
+//   border_tiles    the graphics of the tiles in the border, and which tiles are uncovered or
+//                   missing
 //   held_keys       in which directions the player is scrolling now
-//   virtual_camera  where the virtual camera is, how it scrolls and catches up, and the border
+//   virtual_camera  where the virtual camera is, and how it scrolls and catches up
 //   minimap_redraw  when to have DF redraw the minimap during a scroll
 
 #include <algorithm>
@@ -132,6 +133,47 @@ template <class Graphics> struct border_tiles {
             if (in_df_view(old_df_camera, tile))
                 graphics[tile] = copy(tile);
         });
+    }
+
+    // Calls visit(tile) for each uncovered map tile while DF's camera is at df_camera and its
+    // picture is drawn shifted by this many pixels: those on the left if it is shifted right, and
+    // so on. If the shift is a whole tile, some of them are just off the screen.
+    template <class Visit>
+    void each_uncovered_tile(df::coord2d df_camera, DFHack::Coord2d<int32_t> shift,
+                             Visit visit) const {
+        const int32_t column = shift.x > 0 ? -1 : view_dim_x;
+        const int32_t row = shift.y > 0 ? -1 : view_dim_y;
+        if (shift.x)
+            for (int32_t y = 0; y < view_dim_y; ++y)
+                visit(df_camera + df::coord2d(column, y));
+        if (shift.y)
+            for (int32_t x = 0; x < view_dim_x; ++x)
+                visit(df_camera + df::coord2d(x, row));
+        if (shift.x && shift.y)
+            visit(df_camera + df::coord2d(column, row));
+    }
+
+    // The uncovered tiles that we have no graphics of: they are not in the border, nor were they in
+    // the old df_view (what leaves it goes in the border).
+    //
+    // A diagonal scroll has such tiles: one for each tile it moves along x and one for each along
+    // y. Say DF's camera goes from (10, 10) to (11, 11), and df_view is 20 by 20. Column 10
+    // and row 10 still show at the left and the top of the screen, down to tile (10, 30) and across
+    // to tile (30, 10). The old df_view ended at column 29 and row 29, so it had neither of those.
+    // A straight scroll has them only while the virtual camera still catches up along the other
+    // axis, or if it moves more than a whole df_view in one frame.
+    //
+    // shift is as in each_uncovered_tile. The caller gets the graphics of these tiles and adds them
+    // to the border.
+    std::vector<df::coord2d> missing_tiles(DFHack::Coord2d<int32_t> shift,
+                                           df::coord2d old_df_camera,
+                                           df::coord2d new_df_camera) const {
+        std::vector<df::coord2d> missing;
+        each_uncovered_tile(new_df_camera, shift, [&](df::coord2d tile) {
+            if (!in_df_view(old_df_camera, tile) && !graphics.contains(tile))
+                missing.push_back(tile);
+        });
+        return missing;
     }
 };
 
@@ -254,9 +296,8 @@ private:
     }
 };
 
-// The virtual camera: how far it is behind DF's camera, how it scrolls and catches up, and the
-// border, which has the graphics of the tiles that it sees and DF's camera does not.
-template <class Graphics> struct virtual_camera {
+// The virtual camera: how far it is behind DF's camera, and how it scrolls and catches up.
+struct virtual_camera {
     // The virtual camera along x or y. In here each camera is only an x or a y.
     struct axis {
         float tiles_behind = 0;   // df_camera minus virtual_camera; below 0 for left or up
@@ -299,7 +340,6 @@ template <class Graphics> struct virtual_camera {
     };
 
     axis x_axis, y_axis;
-    border_tiles<Graphics> border;
 
     // How far from its normal place DF's picture is drawn, in pixels.
     DFHack::Coord2d<int32_t> shift_px(int32_t viewport_zoom_factor) const {
@@ -323,51 +363,8 @@ template <class Graphics> struct virtual_camera {
     // Puts the virtual camera where DF's camera is.
     void jump_to_df_camera() { x_axis.tiles_behind = y_axis.tiles_behind = 0; }
 
-    // Call after each fill. Once the virtual camera has caught up it does not see the border.
-    // Its graphics would be old by the next scroll, so they are dropped.
-    void empty_border_if_caught_up() {
-        if (x_axis.tiles_behind == 0 && y_axis.tiles_behind == 0)
-            border.graphics.clear();
-    }
-
-    // Calls visit(tile) for each uncovered map tile while DF's camera is at df_camera and its
-    // picture is drawn shifted by this many pixels: those on the left if it is shifted right, and
-    // so on. If the shift is a whole tile, some of them are just off the screen.
-    template <class Visit>
-    void each_uncovered_tile(df::coord2d df_camera, DFHack::Coord2d<int32_t> shift,
-                             Visit visit) const {
-        const int32_t column = shift.x > 0 ? -1 : border.view_dim_x;
-        const int32_t row = shift.y > 0 ? -1 : border.view_dim_y;
-        if (shift.x)
-            for (int32_t y = 0; y < border.view_dim_y; ++y)
-                visit(df_camera + df::coord2d(column, y));
-        if (shift.y)
-            for (int32_t x = 0; x < border.view_dim_x; ++x)
-                visit(df_camera + df::coord2d(x, row));
-        if (shift.x && shift.y)
-            visit(df_camera + df::coord2d(column, row));
-    }
-
-    // The uncovered tiles that we have no graphics of: they are not in the border, nor were they in
-    // the old df_view (what leaves it goes in the border).
-    //
-    // A diagonal scroll has such tiles: one for each tile it moves along x and one for each along
-    // y. Say DF's camera goes from (10, 10) to (11, 11), and df_view is 20 by 20. Column 10
-    // and row 10 still show at the left and the top of the screen, down to tile (10, 30) and across
-    // to tile (30, 10). The old df_view ended at column 29 and row 29, so it had neither of those.
-    // A straight scroll has them only while the virtual camera still catches up along the other
-    // axis, or if it moves more than a whole df_view in one frame.
-    //
-    // The caller gets their graphics and adds them to the border.
-    std::vector<df::coord2d> missing_tiles(int32_t viewport_zoom_factor, df::coord2d old_df_camera,
-                                           df::coord2d new_df_camera) const {
-        std::vector<df::coord2d> missing;
-        each_uncovered_tile(new_df_camera, shift_px(viewport_zoom_factor), [&](df::coord2d tile) {
-            if (!border.in_df_view(old_df_camera, tile) && !border.graphics.contains(tile))
-                missing.push_back(tile);
-        });
-        return missing;
-    }
+    // Whether the virtual camera is where DF's camera is.
+    bool caught_up() const { return x_axis.tiles_behind == 0 && y_axis.tiles_behind == 0; }
 };
 
 // When to have DF redraw the minimap, which shows a box where DF's camera is. A redraw takes about

@@ -10,11 +10,13 @@
 // (df_view), so the virtual camera sees tiles that are not in them. DF keeps the arrays it showed
 // last as the _old twins of the ones it fills. When a held key moves DF's camera, this plugin
 // copies the graphics of each tile that leaves df_view from the _old arrays. These copies are the
-// border, and DF's own tile draw draws the uncovered tiles from them.
-// A diagonal scroll also uncovers corner tiles that were not in df_view before. Those are missing
-// from the border: DF fills them when this plugin runs its fill once more with DF's camera there.
+// border, and DF's own tile draw draws the border tiles in virtual_view from them.
+// In a diagonal scroll, virtual_view also has corner tiles that were not in df_view before. We have
+// no graphics of those: DF fills them when this plugin runs its fill once more with DF's camera
+// there.
 //
-// scroll.h explains these words (virtual camera, df_view, border and so on) and has the logic.
+// scroll.h explains these words (virtual camera, df_view, virtual_view, border and so on) and has
+// the logic.
 //
 // What runs, in order (on_sdl_event and the feed hook only on input):
 //   on_sdl_event          notes which keys go down and up
@@ -22,10 +24,11 @@
 //   feed hook             undoes DF's move of its camera for a held key and notes its direction
 //   render hook
 //     before_fill         moves the virtual camera on, and DF's camera with it if a key is held
-//     fill_missing_tiles  has DF fill the tiles that are missing from the border
+//     fill_tiles_without_graphics
+//                         has DF fill the border tiles that we have no graphics of
 //     DF's own render     fills the viewport arrays for the tiles its camera sees
 //     after_fill          copies tiles that a held key's move took out of df_view to the border
-//   update_full_viewport  DF draws the arrays shifted, then the uncovered tiles
+//   update_full_viewport  DF draws the arrays shifted, then the border tiles in virtual_view
 //   update_all hook       puts DF's origin back, and DF draws the interface
 // The logic, feed and render hooks run on the simulation thread, the rest on DF's main thread,
 // which DFHack calls the render thread.
@@ -303,7 +306,7 @@ void before_fill() {
 // Has DF fill map tile (x, y), which is not in df_view, and puts it in the border. For that,
 // df_view is made 3 by 3 tiles with this one in the middle; at 1 by 1, DF gets the edges of some
 // tiles wrong. DF's normal fill has to follow: it clears and redraws all that this leaves behind.
-template <class DfFill> void fill_missing_tile(int32_t x, int32_t y, DfFill df_fill) {
+template <class DfFill> void fill_tile_without_graphics(int32_t x, int32_t y, DfFill df_fill) {
     const int32_t df_camera_x = *window_x, df_camera_y = *window_y;
     const auto update = game->minimap.update, mustmake = game->minimap.mustmake;
     std::array<df::coord2d, slots> dims;
@@ -337,20 +340,21 @@ template <class DfFill> void fill_missing_tile(int32_t x, int32_t y, DfFill df_f
     game->minimap.mustmake = mustmake;
 }
 
-// Runs between before_fill and DF's normal fill: puts the missing tiles in the border.
-// missing_tiles in scroll.h says when there are any.
-template <class DfFill> void fill_missing_tiles(DfFill df_fill) {
-    std::vector<df::coord2d> missing;
+// Runs between before_fill and DF's normal fill: gets the graphics of the border tiles
+// without graphics. tiles_without_graphics in scroll.h says when there are any.
+template <class DfFill> void fill_tiles_without_graphics(DfFill df_fill) {
+    std::vector<df::coord2d> tiles;
     {
         std::lock_guard<std::mutex> lock(mtx);
         if (!gps->main_viewport ||
             !last_fill.same_size(last_fill.viewport_zoom_factor, gps->main_viewport))
             return;
-        missing = border.missing_tiles(virtual_camera.shift_px(last_fill.viewport_zoom_factor),
-                                       last_fill.df_view, df_view_now());
+        tiles =
+            border.tiles_without_graphics(virtual_camera.shift_px(last_fill.viewport_zoom_factor),
+                                          last_fill.df_view, df_view_now());
     }
-    for (const auto &tile : missing)
-        fill_missing_tile(tile.x, tile.y, df_fill);
+    for (const auto &tile : tiles)
+        fill_tile_without_graphics(tile.x, tile.y, df_fill);
 }
 
 // Runs on the simulation thread just after fort mode filled the viewport arrays.
@@ -384,7 +388,8 @@ void after_fill() {
             return graphics;
         });
     }
-    // Once caught up, no tile is uncovered, and the graphics would be old by the next scroll.
+    // Once caught up, virtual_view is the same as df_view, and the graphics would be old by the
+    // next scroll.
     if (virtual_camera.caught_up())
         border.graphics.clear();
     for (size_t s = 0; s < slots; ++s)
@@ -528,7 +533,7 @@ struct dwarfmode_hook : df::viewscreen_dwarfmodest {
         {
             mouse_on_map mouse;
             if (active())
-                fill_missing_tiles([&] { INTERPOSE_NEXT(render)(curtick); });
+                fill_tiles_without_graphics([&] { INTERPOSE_NEXT(render)(curtick); });
             INTERPOSE_NEXT(render)(curtick);
         }
         if (active())
@@ -556,7 +561,7 @@ struct renderer_hook : df::renderer_2d_base {
         INTERPOSE_NEXT(update_full_viewport)(vp);
         df::graphic_viewportst one_tile;
         one_tile.flag = vp->flag; // whether DF shows water and magma depths as numbers
-        last_fill.df_view.each_uncovered_tile(shift, [&](df::coord2d tile) {
+        last_fill.df_view.each_border_tile_in_virtual_view(shift, [&](df::coord2d tile) {
             const auto found = border.graphics.find(tile);
             if (found == border.graphics.end())
                 return;

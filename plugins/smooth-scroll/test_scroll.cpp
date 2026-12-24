@@ -25,7 +25,7 @@ struct cameras {
     border_tiles<int32_t> border;
     int32_t df_x = 100, df_y = 100;
     int32_t zoom = 32;
-    int missing_filled = 0;
+    int tiles_filled = 0;
 
     static int32_t number(int32_t tx, int32_t ty) { return (tx + 500) * 1000 + ty + 500; }
     df::coord2d df_camera() const { return df::coord2d(df_x, df_y); }
@@ -38,20 +38,20 @@ struct cameras {
                                                       df::coord2d(-12, -8), df::coord2d(179, 183));
         df_x = moved.x;
         df_y = moved.y;
-        fill_missing_tiles(px, py);
+        fill_tiles_without_graphics(px, py);
         if (df_x != px || df_y != py)
             update_border(px, py);
         if (virtual_camera.caught_up())
             border.graphics.clear();
     }
     // As the plugin does, before the tiles that left df_view are copied.
-    void fill_missing_tiles(int32_t from_x, int32_t from_y) {
-        const auto missing =
-            border.missing_tiles(virtual_camera.shift_px(zoom), view_at(from_x, from_y), view());
-        assert(missing.size() <= size_t(std::abs(df_x - from_x) + std::abs(df_y - from_y)));
-        for (const auto &t : missing)
+    void fill_tiles_without_graphics(int32_t from_x, int32_t from_y) {
+        const auto tiles = border.tiles_without_graphics(virtual_camera.shift_px(zoom),
+                                                         view_at(from_x, from_y), view());
+        assert(tiles.size() <= size_t(std::abs(df_x - from_x) + std::abs(df_y - from_y)));
+        for (const auto &t : tiles)
             border.graphics[t] = number(t.x, t.y);
-        missing_filled += int(missing.size());
+        tiles_filled += int(tiles.size());
     }
     void update_border(int32_t from_x, int32_t from_y) {
         const df_view old_df_view = view_at(from_x, from_y);
@@ -62,15 +62,15 @@ struct cameras {
         });
     }
 
-    // Checks that the map covers the screen: every pixel drawn once, and each uncovered tile with
-    // the right graphics.
+    // Checks that the map covers virtual_view: every pixel drawn once, and each border tile in it
+    // with the right graphics.
     void check_cover() {
         const auto shift = virtual_camera.shift_px(zoom);
         const int32_t t = tile_start_px(zoom, 1);
         const int32_t w = tile_start_px(zoom, dim_x), h = tile_start_px(zoom, dim_y);
         std::vector<uint8_t> drawn(size_t(w * h), 0);
         const auto mark = [&](int32_t px, int32_t py) {
-            assert(px >= -t && px <= w && py >= -t && py <= h); // at most just off screen
+            assert(px >= -t && px <= w && py >= -t && py <= h); // at most just outside virtual_view
             for (int32_t j = std::max(py, 0); j < std::min(py + t, h); ++j)
                 for (int32_t i = std::max(px, 0); i < std::min(px + t, w); ++i)
                     assert(!drawn[size_t(j * w + i)]++);
@@ -82,7 +82,7 @@ struct cameras {
                 if (px > -t && px < w && py > -t && py < h)
                     mark(px, py);
             }
-        view().each_uncovered_tile(shift, [&](df::coord2d tile) {
+        view().each_border_tile_in_virtual_view(shift, [&](df::coord2d tile) {
             mark(shift.x + tile_start_px(zoom, tile.x - df_x),
                  shift.y + tile_start_px(zoom, tile.y - df_y));
             assert(border.graphics.at(tile) == number(tile.x, tile.y));
@@ -124,7 +124,7 @@ void test_held_key_moves_the_map() {
                             std::min(std::fabs(v), std::fabs(float(end) - from))));
                 s.frame(0, 0, 1000);
                 assert(s.df_x == end && s.virtual_camera.x_axis.tiles_behind == 0 && s.df_y == 100);
-                assert(s.missing_filled == 0); // only a diagonal scroll has them
+                assert(s.tiles_filled == 0); // only a diagonal scroll has them
             }
 }
 
@@ -218,17 +218,18 @@ void test_slowest_speed() {
     assert(std::fabs(s.virtual_x() - 101) < 0.01f);
 }
 
-// A steady diagonal scroll has two missing tiles for each tile it moves, each filled in once.
+// A steady diagonal scroll has two border tiles without graphics for each tile it moves, each
+// filled once.
 void test_diagonal() {
     cameras s;
     for (int i = 0; i < 100; ++i) {
         s.frame(0.0121f, 0.0121f, 10);
         s.check_cover();
     }
-    assert(s.df_x == 113 && s.df_y == 113 && s.missing_filled == 2 * 13);
+    assert(s.df_x == 113 && s.df_y == 113 && s.tiles_filled == 2 * 13);
     s.frame(0.1f, 0.1f, 45); // 4.5 tiles in one frame
     s.check_cover();
-    assert(s.df_x == 117 && s.missing_filled == 2 * 17);
+    assert(s.df_x == 117 && s.tiles_filled == 2 * 17);
 }
 
 // Turning back again and again halfway through a tile, during a diagonal scroll, still draws the

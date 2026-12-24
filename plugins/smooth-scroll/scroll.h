@@ -8,14 +8,14 @@
 //   map             all tiles of the level the player looks at
 //   df_camera       DF's own camera (window_x and window_y): the top left tile of what DF draws;
 //                   always whole numbers, such as 11
-//   virtual_camera  our camera: the place on the map that the player sees at the top left of the
-//                   screen; can be fractional, such as 10.3, which is 0.3 of the way into tile 10.
-//                   When nothing scrolls it is where DF's camera is
+//   virtual_camera  our camera: the place on the map at the top left of what the player sees; can
+//                   be fractional, such as 10.3, which is 0.3 of the way into tile 10. When
+//                   nothing scrolls it is where DF's camera is
 //   df_view         the part of the map that DF's camera sees, and that DF has the graphics of for
-//                   this frame: as many tiles as fill the screen. DF does not support fractional
-//                   tiles here: it always starts at a whole tile
-//   virtual_view    the part of the map that the virtual camera sees, which is what is on screen;
-//                   the same size as df_view, but it can start partway into a tile
+//                   this frame. DF does not support fractional tiles here: it always starts at a
+//                   whole tile
+//   virtual_view    the part of the map that the virtual camera sees, and that the player gets to
+//                   see; the same size as df_view, but it can start partway into a tile
 //   tiles behind    how far the virtual camera is behind DF's camera, in tiles; can be fractional,
 //                   such as 0.7, and is at most 1 along x and 1 along y
 //   shift           the same in whole pixels: how far from its normal place DF's picture is drawn
@@ -24,20 +24,21 @@
 //   catch up        after that: the virtual camera moves on to DF's camera and stops there
 //   fill            DF writes the graphics of the tiles in df_view to its arrays
 //   border          the tiles exactly one tile outside df_view; we keep graphics of them while the
-//                   virtual camera is behind
-//   uncovered tile  a tile that is in virtual_view, if only partly, but not in df_view; it is in
-//                   the border
-//   missing tile    an uncovered tile that we have no graphics of; we have DF fill it
+//                   virtual camera is behind. The tiles that are in virtual_view, if only partly,
+//                   but not in df_view are always border tiles
+//   border tile without graphics
+//                   a border tile in virtual_view that we have no graphics of; we have DF fill it
 //
 // For example, along x: in a scroll to the right the virtual camera is at 10.3, so DF's camera is
 // at 11 and the virtual camera is 0.7 tiles behind. Say both views are 20 tiles wide.
 // df_view is then tiles 11 to 30, and virtual_view is the last 0.7 of tile 10, tiles 11 to 29 and
-// the first 0.3 of tile 30. So tile 10 is uncovered, and is drawn from the border.
+// the first 0.3 of tile 30. So tile 10 is a border tile in virtual_view, and is drawn from the
+// graphics we kept of it.
 //
 // In this file:
-//   tile_start_px   where a tile starts on screen
-//   df_view         which tiles are in it, in its border, or uncovered
-//   border_tiles    the graphics of the tiles in the border, and which tiles are missing
+//   tile_start_px   where a tile starts, in pixels
+//   df_view         which tiles are in it, in its border, and in the border and virtual_view
+//   border_tiles    the graphics of the border tiles, and which of those tiles have none yet
 //   held_keys       in which directions the player is scrolling now
 //   virtual_camera  where the virtual camera is, and how it scrolls and catches up
 //   minimap_redraw  when to have DF redraw the minimap during a scroll
@@ -63,10 +64,10 @@ constexpr float default_speed = 12;
 // this long: the virtual camera stands still with the game, then goes on from where it was.
 constexpr uint32_t max_frame_ms = 100;
 
-// Where tile n of a row starts on screen, in pixels from the start of tile 0; for a column of tiles
-// it works the same, from top to bottom. A tile is viewport_zoom_factor / 4 pixels wide: DF's
-// normal zoom is 128, and a tile is then 32 pixels. At zoom 192 it is 48 pixels, so tile 2 starts
-// at 96, and tile -1, just left of df_view, at -48.
+// Where tile n of a row starts, in pixels from the start of tile 0, the first one of df_view; for a
+// column of tiles it works the same, from top to bottom. A tile is viewport_zoom_factor / 4 pixels
+// wide: DF's normal zoom is 128, and a tile is then 32 pixels. At zoom 192 it is 48 pixels, so tile
+// 2 starts at 96, and tile -1, just left of df_view, at -48.
 //
 // This must round the same way as DF does in update_viewport_tile: at zoom 101 a tile is 25.25
 // pixels, and a tile we draw next to DF's would else overlap it or leave a gap.
@@ -104,11 +105,11 @@ struct df_view {
         }
     }
 
-    // Calls visit(tile) for each uncovered map tile while DF's picture of this view is drawn
-    // shifted by this many pixels: those on the left if it is shifted right, and so on. If the
-    // shift is a whole tile, some of them are just off the screen.
+    // Calls visit(tile) for each border tile in virtual_view while DF's picture of this df_view is
+    // drawn shifted by this many pixels: those on the left if it is shifted right, and so on. If
+    // the shift is a whole tile, some of them are just outside virtual_view.
     template <class Visit>
-    void each_uncovered_tile(DFHack::Coord2d<int32_t> shift, Visit visit) const {
+    void each_border_tile_in_virtual_view(DFHack::Coord2d<int32_t> shift, Visit visit) const {
         const int32_t column = shift.x > 0 ? -1 : dim_x;
         const int32_t row = shift.y > 0 ? -1 : dim_y;
         if (shift.x)
@@ -148,27 +149,27 @@ template <class Graphics> struct border_tiles {
         });
     }
 
-    // The uncovered tiles that we have no graphics of, and that were not in the old df_view either
-    // (update_graphics copies the graphics of those that were).
+    // The border tiles in virtual_view that we have no graphics of, and that were not in the old
+    // df_view either (update_graphics copies the graphics of those that were).
     //
     // A diagonal scroll has such tiles: one for each tile it moves along x and one for each along
     // y. Say DF's camera goes from (10, 10) to (11, 11), and df_view is 20 by 20. Column 10
-    // and row 10 still show at the left and the top of the screen, down to tile (10, 30) and across
-    // to tile (30, 10). The old df_view ended at column 29 and row 29, so it had neither of those.
+    // and row 10 are still partly in virtual_view, down to tile (10, 30) and across to tile
+    // (30, 10). The old df_view ended at column 29 and row 29, so it had neither of those.
     // A straight scroll has them only while the virtual camera still catches up along the other
     // axis, or if it moves more than a whole df_view in one frame.
     //
-    // shift is as in each_uncovered_tile. The caller gets the graphics of these tiles and adds them
-    // to graphics.
-    std::vector<df::coord2d> missing_tiles(DFHack::Coord2d<int32_t> shift,
-                                           const df_view &old_df_view,
-                                           const df_view &new_df_view) const {
-        std::vector<df::coord2d> missing;
-        new_df_view.each_uncovered_tile(shift, [&](df::coord2d tile) {
+    // shift is as in each_border_tile_in_virtual_view. The caller gets the graphics of these tiles
+    // and adds them to graphics.
+    std::vector<df::coord2d> tiles_without_graphics(DFHack::Coord2d<int32_t> shift,
+                                                    const df_view &old_df_view,
+                                                    const df_view &new_df_view) const {
+        std::vector<df::coord2d> tiles;
+        new_df_view.each_border_tile_in_virtual_view(shift, [&](df::coord2d tile) {
             if (!old_df_view.contains(tile) && !graphics.contains(tile))
-                missing.push_back(tile);
+                tiles.push_back(tile);
         });
-        return missing;
+        return tiles;
     }
 };
 

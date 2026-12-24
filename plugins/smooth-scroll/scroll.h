@@ -28,7 +28,7 @@
 //   held_keys       in which directions the player is scrolling now
 //   axis_lag        how far the map is behind the camera along x or y, and catching up
 //   drawn_map       the map as drawn on screen: its lag along x and y, and its border
-//   minimap_redraw  how often DF redraws the minimap
+//   minimap_redraw  when to have DF redraw the minimap during a scroll
 
 #include <algorithm>
 #include <array>
@@ -345,8 +345,9 @@ struct minimap_redraw {
     bool redraw_due = false; // the camera moved since the last redraw
     uint32_t last_redraw_ms = 0;
 
-    // Call once a frame. Returns true if DF should redraw the minimap now: every interval_ms during
-    // a scroll, and once more when it ends, so that the box ends up in the right place.
+    // Call once a frame. Returns true if DF should redraw the minimap now. If the camera moved
+    // since the last redraw, that is every interval_ms during a scroll and once more when it ends,
+    // so that the box ends up in the right place.
     bool next_frame(bool camera_moved, bool scrolling, uint32_t now_ms) {
         redraw_due |= camera_moved;
         if (!redraw_due || (scrolling && now_ms - last_redraw_ms < interval_ms))

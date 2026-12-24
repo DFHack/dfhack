@@ -307,6 +307,9 @@ void test_minimap() {
         n += m.next_frame(true, true, now);
     assert(n == 5 && m.next_frame(false, false, 1960) && !m.next_frame(false, false, 2400));
     assert(m.next_frame(true, true, 3000) && !m.next_frame(false, true, 3300));
+    // The camera stands still at the edge of the map while the key is still held.
+    assert(m.next_frame(true, true, 4000) && !m.next_frame(true, true, 4100));
+    assert(m.next_frame(false, true, 4200));
 }
 
 // Keys: each direction takes the key that went down last, until that key is up.

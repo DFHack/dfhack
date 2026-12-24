@@ -8,12 +8,14 @@
 //   map             all tiles of the level the player looks at; "the map moves" means on screen
 //   view            the part of the map that DF has the graphics of: a rectangle of whole tiles, as
 //                   many as fill the screen
-//   view position   the tile at the top left of the view (window_x and window_y)
-//   drawn position  the place on the map that is at the top left of the screen; it can be partway
-//                   into a tile, and is the view position when nothing scrolls
-//   tiles behind    how far the drawn position is behind the view position, in tiles: at most 1
-//                   along x and 1 along y
-//   shift           the same in pixels: how far from its normal place DF's picture is drawn
+//   view position   the tile at the top left of the view (window_x and window_y); always whole
+//                   numbers, such as 11
+//   drawn position  the place on the map that is at the top left of the screen; can be fractional,
+//                   such as 10.3, which is 0.3 of the way into tile 10. When nothing scrolls it is
+//                   the view position
+//   tiles behind    how far the drawn position is behind the view position, in tiles; can be
+//                   fractional, such as 0.7, and is at most 1 along x and 1 along y
+//   shift           the same in whole pixels: how far from its normal place DF's picture is drawn
 //   scroll          while a key is held: the drawn position moves at a steady speed, and the view
 //                   position is the next whole tile ahead of it
 //   catch up        after that: the drawn position moves on to the view position and stops there

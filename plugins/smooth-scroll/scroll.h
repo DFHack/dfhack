@@ -11,10 +11,10 @@
 //   fill       DF writing the graphics of the tiles in the view to its arrays
 //   map        where the map is drawn on screen: anywhere between two tiles
 //   scroll     the map moves because a key is held; the camera stays just ahead of it
-//   catch up   the map moves the last bit to the camera, after the key is let go
-//   lag        how far the map is still behind the camera, in tiles: less than 1 along x and y
+//   catch up   the map moves the last bit to the camera, once no key moves it that way any more
+//   lag        how far the map is still behind the camera, in tiles: at most 1 along x and y
 //   shift      the lag in pixels: how far from its normal place on screen the map is drawn
-//   border     the tiles exactly one tile outside the view, as they looked when last in it
+//   border     the tiles exactly one tile outside the view, with graphics kept while the map lags
 //   uncovered  said of a tile just outside the view that shows, as the map is drawn shifted
 //   missing    said of an uncovered tile that we have no graphics of: we have DF fill it
 //

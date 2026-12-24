@@ -120,11 +120,11 @@ template <class Graphics> struct border_tiles {
         }
     }
 
-    // DF's camera moved. Removes the tiles that are not around the new df_view, and adds those that
-    // are and that were in the old df_view.
+    // Updates the graphics after DF's camera moved: removes those of tiles that are not around the
+    // new df_view, and adds those of tiles that are and that were in the old df_view.
     // copy(tile) must return the graphics of a map tile that was in the old df_view.
     template <class Copy>
-    void df_camera_moved(df::coord2d old_df_camera, df::coord2d new_df_camera, Copy copy) {
+    void update_graphics(df::coord2d old_df_camera, df::coord2d new_df_camera, Copy copy) {
         std::erase_if(graphics, [&](const auto &entry) {
             const auto &[tile, its_graphics] = entry;
             return !around_df_view(new_df_camera, tile);

@@ -373,7 +373,7 @@ void after_fill() {
         // border are for another place. With both cameras together the border is emptied below.
         virtual_camera.jump_to_df_camera();
     } else if (scrolled && df_camera != last_fill.df_camera) {
-        border.df_camera_moved(last_fill.df_camera, df_camera, [](df::coord2d tile) {
+        border.update_graphics(last_fill.df_camera, df_camera, [](df::coord2d tile) {
             tile_graphics graphics;
             for (size_t s = 0; s < slots; ++s)
                 if (last_fill.drawn[s] && drawn_vp(s)) // else its _old arrays hold other tiles

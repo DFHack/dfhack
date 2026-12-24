@@ -39,7 +39,7 @@ struct cameras {
         df_y = moved.y;
         fill_missing_tiles(px, py);
         if (df_x != px || df_y != py)
-            df_camera_moved(px, py);
+            update_border(px, py);
         if (virtual_camera.caught_up())
             border.graphics.clear();
     }
@@ -52,9 +52,9 @@ struct cameras {
             border.graphics[t] = number(t.x, t.y);
         missing_filled += int(missing.size());
     }
-    void df_camera_moved(int32_t from_x, int32_t from_y) {
+    void update_border(int32_t from_x, int32_t from_y) {
         const df::coord2d old_df_camera(from_x, from_y);
-        border.df_camera_moved(old_df_camera, df_camera(), [&](df::coord2d tile) {
+        border.update_graphics(old_df_camera, df_camera(), [&](df::coord2d tile) {
             // DF's arrays have no other tiles.
             assert(border.in_df_view(old_df_camera, tile));
             return number(tile.x, tile.y);
@@ -259,7 +259,7 @@ void test_border_after_any_move() {
         const int32_t from_x = s.df_x, from_y = s.df_y, most = i % 10 ? 3 : 40;
         s.df_x = std::clamp(from_x + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
         s.df_y = std::clamp(from_y + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
-        s.df_camera_moved(from_x, from_y);
+        s.update_border(from_x, from_y);
         // Only tiles next to df_view.
         for (const auto &[tile, graphics] : s.border.graphics)
             assert(tile.x >= s.df_x - 1 && tile.x <= s.df_x + dim_x && tile.y >= s.df_y - 1 &&

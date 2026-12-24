@@ -6,15 +6,15 @@
 // the part of a tile between the two. When anything else moves DF's camera, the virtual camera
 // jumps there too, so the map jumps as it does without this plugin.
 //
-// DF fills the per-tile arrays of each viewport for exactly the tiles that its camera sees (the
-// view), so the virtual camera sees tiles that are not in them. DF keeps the arrays it showed last
-// as the _old twins of the ones it fills. When a held key moves DF's camera, this plugin copies the
-// graphics of each tile that leaves the view from the _old arrays. These copies are the border, and
-// DF's own tile draw draws the uncovered tiles from them.
-// A diagonal scroll also uncovers corner tiles that were not in the view before. Those are missing
+// DF fills the per-tile arrays of each viewport for exactly the tiles that its camera sees
+// (df_view), so the virtual camera sees tiles that are not in them. DF keeps the arrays it showed
+// last as the _old twins of the ones it fills. When a held key moves DF's camera, this plugin
+// copies the graphics of each tile that leaves df_view from the _old arrays. These copies are the
+// border, and DF's own tile draw draws the uncovered tiles from them.
+// A diagonal scroll also uncovers corner tiles that were not in df_view before. Those are missing
 // from the border: DF fills them when this plugin runs its fill once more with DF's camera there.
 //
-// scroll.h explains these words (virtual camera, view, border and so on) and has the logic.
+// scroll.h explains these words (virtual camera, df_view, border and so on) and has the logic.
 //
 // What runs, in order (on_sdl_event and the feed hook only on input):
 //   on_sdl_event          notes which keys go down and up
@@ -24,7 +24,7 @@
 //     before_fill         moves the virtual camera on, and DF's camera with it if a key is held
 //     fill_missing_tiles  has DF fill the tiles that are missing from the border
 //     DF's own render     fills the viewport arrays for the tiles its camera sees
-//     after_fill          copies tiles that a held key's move took out of the view to the border
+//     after_fill          copies tiles that a held key's move took out of df_view to the border
 //   update_full_viewport  DF draws the arrays shifted, then the uncovered tiles
 //   update_all hook       puts DF's origin back, and DF draws the interface
 // The logic, feed and render hooks run on the simulation thread, the rest on DF's main thread,
@@ -120,8 +120,8 @@ struct viewport_tile {
 // The graphics of one map tile in each viewport; all 0 for a viewport that DF does not draw.
 using tile_graphics = std::array<viewport_tile, slots>;
 
-// Where a tile is in those arrays, for its place in the view: (0, 0) is the top left tile. They go
-// column by column, each from top to bottom: in a view of 20 by 20 tiles, (2, 3) is at
+// Where a tile is in those arrays, for its place in df_view: (0, 0) is the top left tile. They go
+// column by column, each from top to bottom: in a df_view of 20 by 20 tiles, (2, 3) is at
 // 2 * 20 + 3 = 43.
 size_t array_index(const df::graphic_viewportst *vp, df::coord2d place) {
     return size_t(place.x * vp->dim_y + place.y);
@@ -276,7 +276,7 @@ void before_fill() {
     }
     const df::graphic_viewportst *main = gps->main_viewport;
     scrolled = main && (factor_x || factor_y);
-    // DF's own limits for its camera: half a view past the edge of the map.
+    // DF's own limits for its camera: half a df_view past the edge of the map.
     if (scrolled && factor_x)
         *window_x = virtual_camera.x_axis.scroll(*window_x, tiles_per_ms * float(factor_x), ms,
                                                  -(main->dim_x / 2),
@@ -297,9 +297,9 @@ void before_fill() {
     }
 }
 
-// Has DF fill map tile (x, y), which is not in the view, and puts it in the border. For that the
-// view is made 3 by 3 tiles with this one in the middle; at 1 by 1, DF gets the edges of some tiles
-// wrong. DF's normal fill has to follow: it clears and redraws all that this leaves behind.
+// Has DF fill map tile (x, y), which is not in df_view, and puts it in the border. For that,
+// df_view is made 3 by 3 tiles with this one in the middle; at 1 by 1, DF gets the edges of some
+// tiles wrong. DF's normal fill has to follow: it clears and redraws all that this leaves behind.
 template <class DfFill> void fill_missing_tile(int32_t x, int32_t y, DfFill df_fill) {
     const int32_t df_camera_x = *window_x, df_camera_y = *window_y;
     const auto update = game->minimap.update, mustmake = game->minimap.mustmake;
@@ -362,10 +362,11 @@ void after_fill() {
     const df::coord2d df_camera = df_camera_now();
     const bool moved_during_fill = df_camera != df_camera_before_fill || *window_z != z_before_fill;
     // The _old arrays hold the previous fill only if DF swapped once since then.
-    const bool same_view = last_fill.on_level(*window_z) &&
-                           last_fill.same_size(r->viewport_zoom_factor, main) &&
-                           main->screentexpos_old == last_fill.buf && now - last_fill.ms < stale_ms;
-    if (!same_view) {
+    const bool last_fill_usable = last_fill.on_level(*window_z) &&
+                                  last_fill.same_size(r->viewport_zoom_factor, main) &&
+                                  main->screentexpos_old == last_fill.buf &&
+                                  now - last_fill.ms < stale_ms;
+    if (!last_fill_usable) {
         virtual_camera.jump_to_df_camera();
         virtual_camera.border.reset(main->dim_x, main->dim_y);
     } else if (moved_during_fill) {
@@ -376,7 +377,7 @@ void after_fill() {
         virtual_camera.border.df_camera_moved(last_fill.df_camera, df_camera, [](df::coord2d tile) {
             tile_graphics graphics;
             for (size_t s = 0; s < slots; ++s)
-                if (last_fill.drawn[s] && drawn_vp(s)) // else its _old arrays hold some other view
+                if (last_fill.drawn[s] && drawn_vp(s)) // else its _old arrays hold other tiles
                     graphics[s] = read_old_tile(drawn_vp(s), tile - last_fill.df_camera);
             return graphics;
         });

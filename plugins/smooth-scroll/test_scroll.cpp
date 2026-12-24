@@ -45,7 +45,7 @@ struct cameras {
             df_camera_moved(px, py);
         virtual_camera.empty_border_if_caught_up();
     }
-    // As the plugin does, before the tiles that left the view are copied.
+    // As the plugin does, before the tiles that left df_view are copied.
     void fill_missing_tiles(int32_t from_x, int32_t from_y) {
         const auto missing =
             virtual_camera.missing_tiles(zoom, df::coord2d(from_x, from_y), df_camera());
@@ -58,7 +58,7 @@ struct cameras {
         const df::coord2d old_df_camera(from_x, from_y);
         virtual_camera.border.df_camera_moved(old_df_camera, df_camera(), [&](df::coord2d tile) {
             // DF's arrays have no other tiles.
-            assert(virtual_camera.border.in_view(old_df_camera, tile));
+            assert(virtual_camera.border.in_df_view(old_df_camera, tile));
             return number(tile.x, tile.y);
         });
     }
@@ -95,7 +95,7 @@ struct cameras {
 
 bool near(float a, float b) { return std::fabs(a - b) < 2e-3f; }
 
-// Tiles start where DF draws them, and the tile before the view ends where the view starts.
+// Tiles start where DF draws them, and the tile before df_view ends where df_view starts.
 void test_tile_spacing() {
     assert(tile_start_px(128, 1) == 32 && tile_start_px(192, 1) == 48);
     assert(tile_start_px(192, 2) == 96 && tile_start_px(192, -1) == -48);
@@ -233,7 +233,7 @@ void test_diagonal() {
 }
 
 // Turning back again and again halfway through a tile, during a diagonal scroll, still draws the
-// row that the move down took out of view.
+// row that the move down took out of df_view.
 void test_zigzag() {
     cameras s;
     s.frame(0.025f, 0, 20);  // DF's camera is at 101
@@ -247,8 +247,8 @@ void test_zigzag() {
     assert(s.df_y == 101 && s.virtual_camera.y_axis.tiles_behind > 0.5f);
 }
 
-// Any move of DF's camera, also past the edge of the map and of more than a view, copies the right
-// tiles.
+// Any move of DF's camera, also past the edge of the map and of more than a df_view, copies the
+// right tiles.
 void test_border_after_any_move() {
     uint32_t seed = 1;
     const auto rnd = [&](uint32_t n) {
@@ -262,11 +262,11 @@ void test_border_after_any_move() {
         s.df_x = std::clamp(from_x + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
         s.df_y = std::clamp(from_y + rnd(uint32_t(2 * most + 1)) - most, -60, 60);
         s.df_camera_moved(from_x, from_y);
-        // Only tiles next to the view.
+        // Only tiles next to df_view.
         for (const auto &[tile, graphics] : s.virtual_camera.border.graphics)
             assert(tile.x >= s.df_x - 1 && tile.x <= s.df_x + dim_x && tile.y >= s.df_y - 1 &&
                    tile.y <= s.df_y + dim_y &&
-                   !s.virtual_camera.border.in_view(s.df_camera(), tile));
+                   !s.virtual_camera.border.in_df_view(s.df_camera(), tile));
         for (int32_t tx = s.df_x - 1; tx < s.df_x + dim_x + 1; ++tx)
             for (int32_t ty = s.df_y - 1; ty < s.df_y + dim_y + 1; ++ty) {
                 const auto in = [&](int32_t vx, int32_t vy) {

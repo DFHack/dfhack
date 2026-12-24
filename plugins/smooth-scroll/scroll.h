@@ -11,26 +11,28 @@
 //   virtual_camera  our camera: the place on the map that the player sees at the top left of the
 //                   screen; can be fractional, such as 10.3, which is 0.3 of the way into tile 10.
 //                   When nothing scrolls it is where DF's camera is
-//   view            the part of the map that DF's camera sees, which DF has the graphics of for
-//                   this frame: a rectangle of tiles that fills the screen. DF does not support
-//                   fractional tiles here: the view always starts at a whole tile
+//   df_view         the part of the map that DF's camera sees, and that DF has the graphics of for
+//                   this frame: as many tiles as fill the screen. DF does not support fractional
+//                   tiles here: it always starts at a whole tile
+//   virtual_view    the part of the map that the virtual camera sees, which is what is on screen;
+//                   the same size as df_view, but it can start partway into a tile
 //   tiles behind    how far the virtual camera is behind DF's camera, in tiles; can be fractional,
 //                   such as 0.7, and is at most 1 along x and 1 along y
 //   shift           the same in whole pixels: how far from its normal place DF's picture is drawn
 //   scroll          while a key is held: the virtual camera moves at a steady speed, and DF's
 //                   camera is on the next whole tile ahead of it
 //   catch up        after that: the virtual camera moves on to DF's camera and stops there
-//   fill            DF writes the graphics of the tiles in the view to its arrays
-//   border          the tiles exactly one tile outside the view; we keep graphics of them while the
+//   fill            DF writes the graphics of the tiles in df_view to its arrays
+//   border          the tiles exactly one tile outside df_view; we keep graphics of them while the
 //                   virtual camera is behind
-//   uncovered tile  a tile that the virtual camera sees and DF's camera does not; it is in the
-//                   border
+//   uncovered tile  a tile that is in virtual_view, if only partly, but not in df_view; it is in
+//                   the border
 //   missing tile    an uncovered tile that we have no graphics of; we have DF fill it
 //
 // For example, along x: in a scroll to the right the virtual camera is at 10.3, so DF's camera is
-// at 11 and the virtual camera is 0.7 tiles behind. The left edge of the screen shows the last 0.7
-// of tile 10, but the view starts at tile 11. So tile 10 is uncovered, and is drawn from the
-// border.
+// at 11 and the virtual camera is 0.7 tiles behind. Say both views are 20 tiles wide.
+// df_view is then tiles 11 to 30, and virtual_view is the last 0.7 of tile 10, tiles 11 to 29 and
+// the first 0.3 of tile 30. So tile 10 is uncovered, and is drawn from the border.
 //
 // In this file:
 //   tile_start_px   where a tile starts on screen
@@ -64,7 +66,7 @@ constexpr uint32_t max_frame_ms = 100;
 // Where tile n of a row starts on screen, in pixels from the start of tile 0; for a column of tiles
 // it works the same, from top to bottom. A tile is viewport_zoom_factor / 4 pixels wide: DF's
 // normal zoom is 128, and a tile is then 32 pixels. At zoom 192 it is 48 pixels, so tile 2 starts
-// at 96, and tile -1, just left of the view, at -48.
+// at 96, and tile -1, just left of df_view, at -48.
 //
 // This must round the same way as DF does in update_viewport_tile: at zoom 101 a tile is 25.25
 // pixels, and a tile we draw next to DF's would else overlap it or leave a gap.
@@ -84,8 +86,8 @@ template <class Graphics> struct border_tiles {
     int32_t view_dim_x = 0, view_dim_y = 0;
     std::unordered_map<df::coord2d, Graphics, tile_hash> graphics;
 
-    // Empties the border, for a view of this many columns and rows. Emptying matters when the level
-    // changes: the same x and y is then another tile, and the old graphics must not be used.
+    // Empties the border, for a df_view of this many columns and rows. Emptying matters when the
+    // level changes: the same x and y is then another tile, and the old graphics must not be used.
     void reset(int32_t dim_x, int32_t dim_y) {
         view_dim_x = dim_x;
         view_dim_y = dim_y;
@@ -93,21 +95,21 @@ template <class Graphics> struct border_tiles {
     }
 
     // Whether DF's camera, when it is at df_camera, sees this map tile.
-    bool in_view(df::coord2d df_camera, df::coord2d tile) const {
+    bool in_df_view(df::coord2d df_camera, df::coord2d tile) const {
         return tile.x >= df_camera.x && tile.x < df_camera.x + view_dim_x &&
                tile.y >= df_camera.y && tile.y < df_camera.y + view_dim_y;
     }
 
-    // Whether a map tile belongs in the border of that view: exactly one tile outside it, corners
-    // included.
+    // Whether a map tile belongs in the border of that df_view: exactly one tile outside it,
+    // corners included.
     bool belongs_in_border(df::coord2d df_camera, df::coord2d tile) const {
-        return !in_view(df_camera, tile) &&
+        return !in_df_view(df_camera, tile) &&
                tile.x >= df_camera.x - 1 && tile.x <= df_camera.x + view_dim_x &&
                tile.y >= df_camera.y - 1 && tile.y <= df_camera.y + view_dim_y;
     }
 
-    // Calls visit(tile) for each map tile that belongs in the border of that view.
-    template <class Visit> void each_tile_around_view(df::coord2d df_camera, Visit visit) const {
+    // Calls visit(tile) for each map tile that belongs in the border of that df_view.
+    template <class Visit> void each_tile_around_df_view(df::coord2d df_camera, Visit visit) const {
         for (int32_t x = -1; x <= view_dim_x; ++x) {
             visit(df_camera + df::coord2d(x, -1));
             visit(df_camera + df::coord2d(x, view_dim_y));
@@ -118,17 +120,17 @@ template <class Graphics> struct border_tiles {
         }
     }
 
-    // DF's camera moved. Removes the tiles that do not belong in the border of the new view, and
-    // adds those that do and that were in the old view.
-    // copy(tile) must return the graphics of a map tile that was in the old view.
+    // DF's camera moved. Removes the tiles that do not belong in the border of the new df_view,
+    // and adds those that do and that were in the old df_view.
+    // copy(tile) must return the graphics of a map tile that was in the old df_view.
     template <class Copy>
     void df_camera_moved(df::coord2d old_df_camera, df::coord2d new_df_camera, Copy copy) {
         std::erase_if(graphics, [&](const auto &entry) {
             const auto &[tile, its_graphics] = entry;
             return !belongs_in_border(new_df_camera, tile);
         });
-        each_tile_around_view(new_df_camera, [&](df::coord2d tile) {
-            if (in_view(old_df_camera, tile))
+        each_tile_around_df_view(new_df_camera, [&](df::coord2d tile) {
+            if (in_df_view(old_df_camera, tile))
                 graphics[tile] = copy(tile);
         });
     }
@@ -332,21 +334,21 @@ template <class Graphics> struct virtual_camera {
     }
 
     // The uncovered tiles that we have no graphics of: they are not in the border, nor were they in
-    // the old view (what leaves the view goes in the border).
+    // the old df_view (what leaves it goes in the border).
     //
     // A diagonal scroll has such tiles: one for each tile it moves along x and one for each along
-    // y. Say DF's camera goes from (10, 10) to (11, 11), and the view is 20 by 20. Column 10
+    // y. Say DF's camera goes from (10, 10) to (11, 11), and df_view is 20 by 20. Column 10
     // and row 10 still show at the left and the top of the screen, down to tile (10, 30) and across
-    // to tile (30, 10). The old view ended at column 29 and row 29, so it had neither of those two.
+    // to tile (30, 10). The old df_view ended at column 29 and row 29, so it had neither of those.
     // A straight scroll has them only while the virtual camera still catches up along the other
-    // axis, or if it moves more than a whole view in one frame.
+    // axis, or if it moves more than a whole df_view in one frame.
     //
     // The caller gets their graphics and adds them to the border.
     std::vector<df::coord2d> missing_tiles(int32_t viewport_zoom_factor, df::coord2d old_df_camera,
                                            df::coord2d new_df_camera) const {
         std::vector<df::coord2d> missing;
         each_uncovered_tile(new_df_camera, shift_px(viewport_zoom_factor), [&](df::coord2d tile) {
-            if (!border.in_view(old_df_camera, tile) && !border.graphics.contains(tile))
+            if (!border.in_df_view(old_df_camera, tile) && !border.graphics.contains(tile))
                 missing.push_back(tile);
         });
         return missing;

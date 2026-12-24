@@ -395,18 +395,19 @@ void after_fill() {
 }
 
 // DF takes the mouse to be over the tile at its place in the arrays. While the picture is
-// drawn shifted, that is not the tile the player sees there, so DF gets the mouse shifted back.
+// drawn shifted, that is not the tile the player sees there, so DF gets a virtual mouse: its own
+// one, shifted back.
 // Not while the middle button drags the map: DF then moves its camera by the mouse, and the
 // shift, which follows from that camera, would keep it moving. Nor over the minimap (the 24 by
 // 16 text cells at the top right), which does not move with the virtual camera.
 class mouse_on_map {
-    int32_t real_mouse_x = gps->precise_mouse_x, real_mouse_y = gps->precise_mouse_y;
-    int32_t df_mouse_x = real_mouse_x, df_mouse_y = real_mouse_y;
+    int32_t df_mouse_x = gps->precise_mouse_x, df_mouse_y = gps->precise_mouse_y;
+    int32_t virtual_mouse_x = df_mouse_x, virtual_mouse_y = df_mouse_y;
 
 public:
     mouse_on_map() {
         const auto *main = gps->main_viewport;
-        if (!active() || real_mouse_x < 0 || real_mouse_y < 0 || !main || enabler->mouse_mbut_down)
+        if (!active() || df_mouse_x < 0 || df_mouse_y < 0 || !main || enabler->mouse_mbut_down)
             return;
         if (gps->mouse_x >= gps->dimx - 24 && gps->mouse_y < 16)
             return;
@@ -417,16 +418,16 @@ public:
         const int32_t height = tile_start_px(viewport_zoom_factor, main->dim_y);
         // Kept over the arrays: a negative place means no mouse.
         if (shift.x)
-            df_mouse_x = std::clamp(real_mouse_x - shift.x, 0, std::max(width - 1, real_mouse_x));
+            virtual_mouse_x = std::clamp(df_mouse_x - shift.x, 0, std::max(width - 1, df_mouse_x));
         if (shift.y)
-            df_mouse_y = std::clamp(real_mouse_y - shift.y, 0, std::max(height - 1, real_mouse_y));
-        gps->precise_mouse_x = df_mouse_x;
-        gps->precise_mouse_y = df_mouse_y;
+            virtual_mouse_y = std::clamp(df_mouse_y - shift.y, 0, std::max(height - 1, df_mouse_y));
+        gps->precise_mouse_x = virtual_mouse_x;
+        gps->precise_mouse_y = virtual_mouse_y;
     }
     ~mouse_on_map() {
-        if (gps->precise_mouse_x == df_mouse_x && gps->precise_mouse_y == df_mouse_y) {
-            gps->precise_mouse_x = real_mouse_x;
-            gps->precise_mouse_y = real_mouse_y;
+        if (gps->precise_mouse_x == virtual_mouse_x && gps->precise_mouse_y == virtual_mouse_y) {
+            gps->precise_mouse_x = df_mouse_x;
+            gps->precise_mouse_y = df_mouse_y;
         }
     }
     mouse_on_map(const mouse_on_map &) = delete;

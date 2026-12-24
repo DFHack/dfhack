@@ -106,8 +106,9 @@ struct df_view {
     }
 
     // Calls visit(tile) for each border tile in virtual_view while DF's picture of this df_view is
-    // drawn shifted by this many pixels: those on the left if it is shifted right, and so on. If
-    // the shift is a whole tile, some of them are just outside virtual_view.
+    // drawn shifted by this many pixels: those on the left if it is shifted right, and so on. The
+    // shift is never more than one tile, as the virtual camera is at most one tile behind. If it is
+    // a whole tile, some of these tiles are just outside virtual_view.
     template <class Visit>
     void each_border_tile_in_virtual_view(DFHack::Coord2d<int32_t> shift, Visit visit) const {
         const int32_t column = shift.x > 0 ? -1 : dim_x;
@@ -337,10 +338,12 @@ struct virtual_camera {
 
     axis x_axis, y_axis;
 
-    // How far from its normal place DF's picture is drawn, in pixels.
+    // How far from its normal place DF's picture is drawn, in pixels. It rounds down like
+    // tile_start_px: a shift of 26 pixels for a tile of 25.75 would leave a gap of a pixel at the
+    // edge of virtual_view, as the border tile starts only 25 pixels before df_view.
     DFHack::Coord2d<int32_t> shift_px(int32_t viewport_zoom_factor) const {
         const auto px = [viewport_zoom_factor](float tiles) {
-            return int32_t(std::lround(tiles * float(viewport_zoom_factor) / 4));
+            return int32_t(tiles * float(viewport_zoom_factor) / 4);
         };
         return {px(x_axis.tiles_behind), px(y_axis.tiles_behind)};
     }

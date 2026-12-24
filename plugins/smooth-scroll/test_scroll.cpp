@@ -302,12 +302,22 @@ void test_shift() {
     const auto normal = s.virtual_camera.shift_px(128), closer = s.virtual_camera.shift_px(192);
     assert(normal.x == 16 && normal.y == -8 && closer.x == 24 && closer.y == -12);
 
-    // It is rounded to the nearest pixel.
+    // It is rounded down.
     s.virtual_camera.x_axis.tiles_behind = 0.99f; // 31.68 pixels at zoom 128
     s.virtual_camera.y_axis.tiles_behind = -0.01f;
-    assert(s.virtual_camera.shift_px(128).x == 32 && s.virtual_camera.shift_px(128).y == 0);
+    assert(s.virtual_camera.shift_px(128).x == 31 && s.virtual_camera.shift_px(128).y == 0);
     s.virtual_camera.x_axis.tiles_behind = 0.85f; // 21.9 pixels at zoom 103, where a tile is 25.75
-    assert(s.virtual_camera.shift_px(103).x == 22);
+    assert(s.virtual_camera.shift_px(103).x == 21);
+
+    // One tile behind, the most there is, the border tiles still reach the edges of virtual_view,
+    // also at zooms where a tile is not a whole number of pixels.
+    for (int32_t zoom = 16; zoom <= 768; ++zoom) {
+        s.virtual_camera.x_axis.tiles_behind = 1;
+        s.virtual_camera.y_axis.tiles_behind = -1;
+        const auto shift = s.virtual_camera.shift_px(zoom);
+        assert(shift.x + tile_start_px(zoom, -1) <= 0);
+        assert(shift.y + tile_start_px(zoom, dim_y + 1) >= tile_start_px(zoom, dim_y));
+    }
 
     s.virtual_camera.y_axis.tiles_behind = 0.5f;
     s.virtual_camera.jump_to_df_camera();

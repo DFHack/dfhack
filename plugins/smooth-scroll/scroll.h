@@ -74,7 +74,8 @@ inline int32_t tile_start_px(int32_t viewport_zoom_factor, int32_t n) {
     return viewport_zoom_factor * n / 4;
 }
 
-// A df_view: which part of the map DF's camera sees from one place.
+// A df_view: which part of the map DF's camera sees from one place. It always starts at a whole
+// tile, so it cannot describe virtual_view, which can start partway into one.
 struct df_view {
     df::coord2d df_camera;
     int32_t dim_x = 0, dim_y = 0; // how many columns and rows of tiles it has

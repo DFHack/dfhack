@@ -256,21 +256,22 @@ struct axis_lag {
     }
 
     // A key is held: the map moves at velocity (in tiles per ms, below 0 for left or up, never 0)
-    // for elapsed_ms, and stops at min_camera or max_camera. Returns the camera's new place: the
-    // whole tile just ahead of the map, or the one it is exactly on. That makes DF fill in the
-    // tiles that are about to come into view.
-    int32_t scroll(int32_t camera, float velocity, uint32_t elapsed_ms, int32_t min_camera,
+    // for elapsed_ms, and stops at min_camera or max_camera. This is for one axis, so old_camera,
+    // the place of the camera until now, is only its x or its y. Returns its new x or y: the whole
+    // tile just ahead of the map, or the one the map is exactly on. That makes DF fill in the tiles
+    // that are about to come into view.
+    int32_t scroll(int32_t old_camera, float velocity, uint32_t elapsed_ms, int32_t min_camera,
                    int32_t max_camera) {
         const bool forward = velocity > 0;
-        const float old_map = float(camera) - tiles;
-        float map = old_map + velocity * float(elapsed_ms);
+        const float old_map = float(old_camera) - tiles;
+        float new_map = old_map + velocity * float(elapsed_ms);
         // It stops at the limit. If it is already past that, it goes on to the next whole tile.
-        map = forward ? std::min(map, std::max(float(max_camera), std::ceil(old_map)))
-                      : std::max(map, std::min(float(min_camera), std::floor(old_map)));
-        camera = int32_t(forward ? std::ceil(map) : std::floor(map));
-        tiles = float(camera) - map;
+        new_map = forward ? std::min(new_map, std::max(float(max_camera), std::ceil(old_map)))
+                          : std::max(new_map, std::min(float(min_camera), std::floor(old_map)));
+        const int32_t new_camera = int32_t(forward ? std::ceil(new_map) : std::floor(new_map));
+        tiles = float(new_camera) - new_map;
         catch_up_speed = std::fabs(velocity);
-        return camera;
+        return new_camera;
     }
 };
 

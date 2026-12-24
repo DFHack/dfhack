@@ -264,31 +264,29 @@ void before_fill() {
     frame_ms = now;
     const float tiles_per_ms = speed / 1000;
     const df::coord2d old_df_camera = df_camera_now();
-    int factor_x = 0, factor_y = 0;
+    const df::graphic_viewportst *main = gps->main_viewport;
+    DFHack::Coord2d<float> velocity(0, 0); // how fast the held keys scroll, in tiles per ms
     if (!last_fill.on_level(*window_z) || old_df_camera != last_fill.df_camera) {
         // Something else moved DF's camera: show that place first. The keys wait a frame.
         virtual_camera.jump_to_df_camera();
     } else {
         std::lock_guard<std::mutex> keys(key_mtx);
         held.next_frame();
-        factor_x = held.speed_factor(smooth_scroll::left, smooth_scroll::right);
-        factor_y = held.speed_factor(smooth_scroll::up, smooth_scroll::down);
+        if (main)
+            velocity = {
+                tiles_per_ms * float(held.speed_factor(smooth_scroll::left, smooth_scroll::right)),
+                tiles_per_ms * float(held.speed_factor(smooth_scroll::up, smooth_scroll::down))};
     }
-    const df::graphic_viewportst *main = gps->main_viewport;
-    scrolled = main && (factor_x || factor_y);
+    scrolled = velocity.x != 0 || velocity.y != 0;
     // DF's own limits for its camera: half a df_view past the edge of the map.
-    if (scrolled && factor_x)
-        *window_x = virtual_camera.x_axis.scroll(*window_x, tiles_per_ms * float(factor_x), ms,
-                                                 -(main->dim_x / 2),
-                                                 world->map.x_count - main->dim_x / 2 - 1);
-    else
-        virtual_camera.x_axis.catch_up(ms);
-    if (scrolled && factor_y)
-        *window_y = virtual_camera.y_axis.scroll(*window_y, tiles_per_ms * float(factor_y), ms,
-                                                 -(main->dim_y / 2),
-                                                 world->map.y_count - main->dim_y / 2 - 1);
-    else
-        virtual_camera.y_axis.catch_up(ms);
+    const int32_t half_x = main ? main->dim_x / 2 : 0, half_y = main ? main->dim_y / 2 : 0;
+    const df::coord2d new_df_camera = virtual_camera.move(
+        old_df_camera, velocity, ms, df::coord2d(-half_x, -half_y),
+        df::coord2d(world->map.x_count - half_x - 1, world->map.y_count - half_y - 1));
+    if (scrolled) {
+        *window_x = new_df_camera.x;
+        *window_y = new_df_camera.y;
+    }
     df_camera_before_fill = df_camera_now();
     z_before_fill = *window_z;
     if (minimap.next_frame(df_camera_before_fill != old_df_camera, scrolled, now)) {

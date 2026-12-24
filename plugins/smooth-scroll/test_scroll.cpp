@@ -32,14 +32,10 @@ struct cameras {
     float virtual_x() const { return float(df_x) - virtual_camera.x_axis.tiles_behind; }
     void frame(float vx, float vy, uint32_t ms) {
         const int32_t px = df_x, py = df_y;
-        if (vx != 0)
-            df_x = virtual_camera.x_axis.scroll(df_x, vx, ms, -12, 179);
-        else
-            virtual_camera.x_axis.catch_up(ms);
-        if (vy != 0)
-            df_y = virtual_camera.y_axis.scroll(df_y, vy, ms, -8, 183);
-        else
-            virtual_camera.y_axis.catch_up(ms);
+        const df::coord2d moved = virtual_camera.move(df_camera(), {vx, vy}, ms,
+                                                      df::coord2d(-12, -8), df::coord2d(179, 183));
+        df_x = moved.x;
+        df_y = moved.y;
         fill_missing_tiles(px, py);
         if (df_x != px || df_y != py)
             df_camera_moved(px, py);

@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "glide.h"
+#include "scroll.h"
 
 using namespace smooth_scroll;
 
@@ -23,7 +23,7 @@ struct view {
     drawn_map<int32_t> g;
     int32_t x = 100, y = 100;
     int32_t zoom = 32;
-    int corners_filled = 0;
+    int missing_filled = 0;
 
     view() { g.border.reset(dim_x, dim_y); }
     static int32_t number(int32_t tx, int32_t ty) { return (tx + 500) * 1000 + ty + 500; }
@@ -33,17 +33,17 @@ struct view {
         const int32_t px = x, py = y;
         if (vx != 0) x = g.lag_x.scroll(x, vx, ms, -12, 179); else g.lag_x.catch_up(ms);
         if (vy != 0) y = g.lag_y.scroll(y, vy, ms, -8, 183); else g.lag_y.catch_up(ms);
-        fill_corners(px, py);
+        fill_missing_tiles(px, py);
         if (x != px || y != py)
             camera_moved(px, py);
     }
     // As the plugin does, before the tiles that left the view are copied.
-    void fill_corners(int32_t from_x, int32_t from_y) {
-        const auto unknown = g.unknown_tiles(zoom, df::coord2d(from_x, from_y), df::coord2d(x, y));
-        assert(unknown.size() <= 2);
-        for (const auto &t : unknown)
+    void fill_missing_tiles(int32_t from_x, int32_t from_y) {
+        const auto missing = g.missing_tiles(zoom, df::coord2d(from_x, from_y), df::coord2d(x, y));
+        assert(missing.size() <= 2);
+        for (const auto &t : missing)
             g.border.graphics[t] = number(t.x, t.y);
-        corners_filled += int(unknown.size());
+        missing_filled += int(missing.size());
     }
     void camera_moved(int32_t from_x, int32_t from_y) {
         std::vector<int32_t> shown(size_t(dim_x * dim_y));
@@ -114,7 +114,7 @@ void test_held_key_moves_the_map() {
                             std::min(std::fabs(v), std::fabs(float(end) - from))));
                 s.frame(0, 0, 1000);
                 assert(s.x == end && s.g.lag_x.tiles == 0 && s.y == 100);
-                assert(s.corners_filled == 0); // only a diagonal scroll needs them
+                assert(s.missing_filled == 0); // only a diagonal scroll has them
             }
 }
 
@@ -168,14 +168,14 @@ void test_random_scrolling() {
     }
 }
 
-// A steady diagonal scroll has two corners filled in for each tile it moves, each of them once.
+// A steady diagonal scroll has two missing tiles for each tile it moves, each filled in once.
 void test_diagonal() {
     view s;
     for (int i = 0; i < 100; ++i) {
         s.frame(0.012f, 0.012f, 10);
         s.check_cover();
     }
-    assert(s.x == 112 && s.y == 112 && s.corners_filled == 2 * 12);
+    assert(s.x == 112 && s.y == 112 && s.missing_filled == 2 * 12);
 }
 
 // Turning back again and again halfway through a tile, during a diagonal scroll, still draws the

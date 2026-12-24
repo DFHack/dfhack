@@ -153,8 +153,9 @@ struct held_keys {
 
     std::array<physical_key, 512> keyboard{}; // by scancode
     std::array<scroll_key, 4> scroll_keys{};  // by direction
-    // The key last seen to scroll in each direction, so it is found again when several are down.
-    // Starts with DF's default keys; a player who changed them is learned from.
+    // The key we expect to scroll in each direction, to pick the right one when several are down.
+    // At first these are DF's default keys. If the player uses other keys, we learn each one the
+    // first time it scrolls the map with no other key down.
     std::array<size_t, 4> learned_codes{scancode_w, scancode_s, scancode_a, scancode_d};
     uint32_t press_count = 0; // gives each press its number
 

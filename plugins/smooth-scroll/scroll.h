@@ -2,34 +2,37 @@
 
 // The logic of smooth-scroll. It never touches the game, so it can be tested without it.
 //
-// The idea: DF's view of the map can only start at a whole tile, so by itself the map jumps from
-// tile to tile. This plugin lets the view go ahead and draws the map a little behind it, closer
-// every frame, until the two meet. The words used below:
-//   view            the tiles that DF draws; it knows how to draw these tiles and no others
-//   view position   the top left tile of the view (window_x and window_y): always a whole tile
-//   drawn position  the same for the map as it is drawn on screen: anywhere between two tiles
-//   tiles behind    how far the drawn position is behind the view position: at most 1 tile along
-//                   x and 1 along y
-//   shift           the same in pixels: how far from its normal place on screen the map is drawn
-//   scroll          a key is held: the map moves, and the view position stays just ahead of it
-//   catch up        no key moves the map that way any more: it moves the last bit to the view
-//                   position
-//   fill            DF writing the graphics of the tiles in the view to its arrays
-//   border          the tiles exactly one tile outside the view, with graphics kept while the map
-//                   is behind
-//   uncovered       said of a tile just outside the view that shows, as the map is drawn shifted
-//   missing         said of an uncovered tile that we have no graphics of: we have DF fill it
+// The idea: the screen shows a part of the map. By itself DF can only show a part that starts at a
+// whole tile, so when it scrolls, the map jumps from tile to tile. This plugin also shows the
+// places in between. The words used below:
+//   map             all tiles of the level the player looks at; "the map moves" means on screen
+//   view            the part of the map that DF has the graphics of: a rectangle of whole tiles, as
+//                   many as fill the screen
+//   view position   the tile at the top left of the view (window_x and window_y)
+//   drawn position  the place on the map that is at the top left of the screen; it can be partway
+//                   into a tile, and is the view position when nothing scrolls
+//   tiles behind    how far the drawn position is behind the view position, in tiles: at most 1
+//                   along x and 1 along y
+//   shift           the same in pixels: how far from its normal place DF's picture is drawn
+//   scroll          while a key is held: the drawn position moves at a steady speed, and the view
+//                   position is the next whole tile ahead of it
+//   catch up        after that: the drawn position moves on to the view position and stops there
+//   fill            DF writes the graphics of the tiles in the view to its arrays
+//   border          the tiles exactly one tile outside the view; we keep graphics of them while the
+//                   drawn position is behind
+//   uncovered tile  a tile in the border that is on screen, because DF's picture is drawn shifted
+//   missing tile    an uncovered tile that we have no graphics of; we have DF fill it
 //
-// For example, along x: the view position goes from 10 to 11 and the drawn position is 10.3, so the
-// map is 0.7 tiles behind. The left edge of the screen still shows most of tile 10, but the view
-// now starts at tile 11. So tile 10 is uncovered, and is drawn from the border.
+// For example, along x: a scroll to the right is at drawn position 10.3, so the view position is 11
+// and the map is 0.7 tiles behind. The left edge of the screen shows the last 0.7 of tile 10, but
+// the view starts at tile 11. So tile 10 is uncovered, and is drawn from the border.
 //
 // In this file:
 //   tile_start_px   where a tile starts on screen
 //   border_tiles    the graphics of the tiles in the border
 //   held_keys       in which directions the player is scrolling now
-//   axis_motion     how the map scrolls and catches up along x or y, and how far behind it is
-//   drawn_map       the map as drawn on screen: its motion along x and y, and its border
+//   axis_motion     scrolling and catching up along x or y
+//   drawn_map       what is needed to draw the map: an axis_motion for x and for y, and the border
 //   minimap_redraw  when to have DF redraw the minimap during a scroll
 
 #include <algorithm>
@@ -243,25 +246,22 @@ private:
     }
 };
 
-// How the map moves along x or y: there is one of these for each. While a key is held the view
-// position keeps moving on ahead of the map; after that the map catches up, until it is 0 tiles
-// behind.
+// Scrolling and catching up along x or y: there is one of these for each.
 struct axis_motion {
     float tiles_behind = 0;   // view position minus drawn position; below 0 for left or up
     float catch_up_speed = 0; // the speed of the last scroll, in tiles per ms
 
-    // The held keys do not move the map along this axis: it moves on towards the view
-    // position for elapsed_ms, and stops there.
+    // No key is held for this axis: the drawn position moves towards the view position for
+    // elapsed_ms, and stops there.
     void catch_up(uint32_t elapsed_ms) {
         const float step = catch_up_speed * float(elapsed_ms);
         tiles_behind -= std::clamp(tiles_behind, -step, step);
     }
 
-    // A key is held: the map moves at velocity (in tiles per ms, below 0 for left or up, never 0)
-    // for elapsed_ms, and stops at min_view_pos or max_view_pos. This is for one axis, so each
-    // position here is only an x or a y. Returns the new view position: the whole tile just ahead
-    // of the map, or the one the map is exactly on. That makes DF fill in the tiles that are about
-    // to come into view.
+    // A key is held: the drawn position moves at velocity (in tiles per ms, below 0 for left or
+    // up, never 0) for elapsed_ms, and stops at min_view_pos or max_view_pos. This is for one
+    // axis, so each position here is only an x or a y. Returns the new view position: the next
+    // whole tile ahead of the drawn position, or that position itself if it is a whole tile.
     int32_t scroll(int32_t old_view_pos, float velocity, uint32_t elapsed_ms, int32_t min_view_pos,
                    int32_t max_view_pos) {
         const bool forward = velocity > 0;
@@ -282,13 +282,13 @@ struct axis_motion {
     }
 };
 
-// The map as it is drawn on screen: how it moves along x and y, and the border that the uncovered
-// tiles are drawn from.
+// What is needed to draw the map: how far it is behind along x and y, and the border that the
+// uncovered tiles are drawn from.
 template <class Graphics> struct drawn_map {
     axis_motion x_axis, y_axis;
     border_tiles<Graphics> border;
 
-    // How far behind the map is, in pixels.
+    // How far from its normal place DF's picture is drawn, in pixels.
     DFHack::Coord2d<int32_t> shift_px(int32_t viewport_zoom_factor) const {
         const auto px = [viewport_zoom_factor](float tiles) {
             return int32_t(std::lround(tiles * float(viewport_zoom_factor) / 4));
@@ -296,10 +296,10 @@ template <class Graphics> struct drawn_map {
         return {px(x_axis.tiles_behind), px(y_axis.tiles_behind)};
     }
 
-    // The map is drawn at the view position from now on.
+    // Makes the drawn position the view position.
     void jump_to_view() { x_axis.tiles_behind = y_axis.tiles_behind = 0; }
 
-    // Call after each fill. Once the map has caught up with the view the border does not show.
+    // Call after each fill. Once the map has caught up the border does not show.
     // Its graphics would be old by the next scroll, so they are dropped.
     void empty_border_if_caught_up() {
         if (x_axis.tiles_behind == 0 && y_axis.tiles_behind == 0)

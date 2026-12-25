@@ -276,25 +276,25 @@ void before_fill() {
     frame_ms = now;
     const float tiles_per_ms = tiles_per_second / 1000;
     const df::coord2d old_df_camera = df_camera_now();
-    DFHack::Coord2d<float> speed(0, 0); // how fast the held keys scroll, in tiles per ms
+    DFHack::Coord2d<float> new_speed(0, 0); // how fast the held keys scroll, in tiles per ms
     if (!last_fill.on_level(*window_z) || old_df_camera != df_camera_before_fill) {
         // Something else moved DF's camera: show that place first. The keys wait a frame.
         virtual_camera.jump_to(old_df_camera);
     } else {
         std::lock_guard<std::mutex> keys(key_mtx);
         held.forget_released_keys();
-        speed = {
+        new_speed = {
             tiles_per_ms * float(held.speed_factor(smooth_scroll::left, smooth_scroll::right)),
             tiles_per_ms * float(held.speed_factor(smooth_scroll::up, smooth_scroll::down))};
     }
-    const bool scrolled = speed.x != 0 || speed.y != 0;
+    const bool scrolled = new_speed.x != 0 || new_speed.y != 0;
     // DF keeps the tile in the middle of df_view on the map. Its camera is the top left tile of
     // df_view, so its limits are the first and last tile of the map, minus the way to the middle.
     const df::coord2d to_middle(main->dim_x / 2, main->dim_y / 2);
     const df::coord2d first_tile(0, 0);
     const df::coord2d last_tile(world->map.x_count - 1, world->map.y_count - 1);
     const df::coord2d new_df_camera = virtual_camera.move(
-        old_df_camera, speed, ms, first_tile - to_middle, last_tile - to_middle);
+        old_df_camera, new_speed, ms, first_tile - to_middle, last_tile - to_middle);
     if (scrolled) {
         *window_x = new_df_camera.x;
         *window_y = new_df_camera.y;

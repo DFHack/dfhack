@@ -279,7 +279,7 @@ void before_fill() {
     const float tiles_per_ms = speed / 1000;
     const df::coord2d old_df_camera = df_camera_now();
     DFHack::Coord2d<float> velocity(0, 0); // how fast the held keys scroll, in tiles per ms
-    if (!last_fill.on_level(*window_z) || old_df_camera != last_fill.df_view.df_camera) {
+    if (!last_fill.on_level(*window_z) || old_df_camera != df_camera_before_fill) {
         // Something else moved DF's camera: show that place first. The keys wait a frame.
         virtual_camera.jump_to(old_df_camera);
     } else {
@@ -299,7 +299,7 @@ void before_fill() {
         *window_x = new_df_camera.x;
         *window_y = new_df_camera.y;
     }
-    df_camera_before_fill = df_camera_now();
+    df_camera_before_fill = new_df_camera;
     z_before_fill = *window_z;
     // The _old arrays hold the last fill only if DF swapped them with the others once since then.
     const bool last_fill_usable = last_fill.on_level(*window_z) &&
@@ -393,7 +393,8 @@ void after_fill() {
     const bool moved_during_fill =
         df_view.df_camera != df_camera_before_fill || *window_z != z_before_fill;
     if (moved_during_fill) {
-        // Something else moved DF's camera: the border is for another place.
+        // Something else moved DF's camera: the border is for another place. Until the next fill
+        // the shift is measured from df_camera_before_fill, so jumping there makes it 0.
         virtual_camera.jump_to(df_camera_before_fill);
         border.graphics.clear();
     }

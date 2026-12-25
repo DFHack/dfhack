@@ -33,7 +33,7 @@ struct cameras {
     df::coord2d df_camera() const { return df::coord2d(df_x, df_y); }
     static df_view view_at(int32_t x, int32_t y) { return {df::coord2d(x, y), dim_x, dim_y}; }
     df_view view() const { return view_at(df_x, df_y); }
-    float virtual_x() const { return virtual_camera.x_axis.pos; }
+    float virtual_x() const { return virtual_camera.pos.x; }
     // Puts both cameras there, as when something else moved DF's.
     void jump_to(int32_t x, int32_t y) {
         df_x = x;
@@ -156,6 +156,9 @@ void test_map_edge() {
     for (int i = 0; i < 400; ++i)
         s.frame(0.025f, -0.025f, 20);
     assert(s.df_x == 179 && s.df_y == -8 && s.virtual_camera.is_at(s.df_camera()));
+    for (int i = 0; i < 400; ++i)
+        s.frame(-0.025f, 0.025f, 20);
+    assert(s.df_x == -12 && s.df_y == 183 && s.virtual_camera.is_at(s.df_camera()));
     s.jump_to(185, 100);
     s.frame(0.025f, 0, 20);
     assert(s.df_x == 185 && s.virtual_x() == 185);
@@ -213,6 +216,11 @@ void test_catch_up_speed() {
     s.frame(0.012f, 0, 10); // Shift is let go
     s.frame(0, 0, 10);      // and the other key too
     assert(std::fabs(s.virtual_x() - 100.48f) < 0.001f);
+
+    s.jump_to(100, 100);
+    s.frame(0.012f, 0.024f, 10); // each axis has its own speed
+    s.frame(0, 0, 10);
+    assert(near(s.virtual_camera.pos.x, 100.24f) && near(s.virtual_camera.pos.y, 100.48f));
 }
 
 // The slowest speed, 1 tile per second, also moves the virtual camera when a frame takes 1 ms.
@@ -249,7 +257,7 @@ void test_zigzag() {
         s.frame(0.025f, 0.001f, 20);
         s.check_cover();
     }
-    assert(s.df_y == 101 && s.virtual_camera.y_axis.pos < 100.5f);
+    assert(s.df_y == 101 && s.virtual_camera.pos.y < 100.5f);
 }
 
 // Any move of DF's camera, also past the edge of the map and of more than a df_view, copies the
@@ -289,10 +297,10 @@ void test_border_at_rest() {
     cameras s;
     s.frame(0.025f, 0, 20);
     s.frame(0, 0.025f, 20); // now only y is behind
-    assert(s.virtual_x() == float(s.df_x) && s.virtual_camera.y_axis.pos != float(s.df_y));
+    assert(s.virtual_x() == float(s.df_x) && s.virtual_camera.pos.y != float(s.df_y));
     assert(!s.border.graphics.empty());
     s.frame(0.025f, 0, 20); // and now only x
-    assert(s.virtual_x() != float(s.df_x) && s.virtual_camera.y_axis.pos == float(s.df_y));
+    assert(s.virtual_x() != float(s.df_x) && s.virtual_camera.pos.y == float(s.df_y));
     assert(!s.border.graphics.empty());
     s.frame(0, 0, 20);
     assert(s.border.graphics.empty());
@@ -303,22 +311,22 @@ void test_border_at_rest() {
 void test_shift() {
     virtual_camera v;
     const df::coord2d df_camera(11, 20);
-    v.x_axis.pos = 10.5f;
-    v.y_axis.pos = 20.25f;
+    v.pos.x = 10.5f;
+    v.pos.y = 20.25f;
     const auto normal = v.shift_px(df_camera, 128), closer = v.shift_px(df_camera, 192);
     assert(normal.x == 16 && normal.y == -8 && closer.x == 24 && closer.y == -12);
 
     // It is rounded down.
-    v.x_axis.pos = 10.01f; // 31.68 pixels at zoom 128
-    v.y_axis.pos = 20.01f;
+    v.pos.x = 10.01f; // 31.68 pixels at zoom 128
+    v.pos.y = 20.01f;
     assert(v.shift_px(df_camera, 128).x == 31 && v.shift_px(df_camera, 128).y == 0);
-    v.x_axis.pos = 10.15f; // 21.9 pixels at zoom 103, where a tile is 25.75
+    v.pos.x = 10.15f; // 21.9 pixels at zoom 103, where a tile is 25.75
     assert(v.shift_px(df_camera, 103).x == 21);
 
     // One tile behind, the most there is, the border tiles still reach the edges of virtual_view,
     // also at zooms where a tile is not a whole number of pixels.
-    v.x_axis.pos = 10;
-    v.y_axis.pos = 21;
+    v.pos.x = 10;
+    v.pos.y = 21;
     for (int32_t zoom = 16; zoom <= 768; ++zoom) {
         const auto shift = v.shift_px(df_camera, zoom);
         assert(shift.x + tile_start_px(zoom, -1) <= 0);
@@ -326,7 +334,7 @@ void test_shift() {
     }
 
     v.jump_to(df_camera);
-    assert(v.is_at(df_camera) && v.x_axis.pos == 11 && v.y_axis.pos == 20);
+    assert(v.is_at(df_camera) && v.pos.x == 11 && v.pos.y == 20);
 }
 
 // The minimap is redrawn at the first move, now and then during a scroll, and once at its end.

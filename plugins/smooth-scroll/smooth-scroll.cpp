@@ -167,7 +167,7 @@ smooth_scroll::border_tiles<tile_graphics> border;
 smooth_scroll::minimap_redraw minimap;
 std::mutex key_mtx; // for held: a key event can come in while the feed hook runs
 smooth_scroll::held_keys held;
-float speed = smooth_scroll::default_speed; // tiles per second
+float tiles_per_second = smooth_scroll::default_speed; // while a key is held
 uint32_t frame_ms = 0; // when the virtual camera last moved on
 // Where DF's camera was just before DF's latest fill, after any scroll, and its level.
 df::coord2d df_camera_before_fill;
@@ -274,27 +274,27 @@ void before_fill() {
     const uint32_t now = now_ms();
     const uint32_t ms = std::min(now - frame_ms, smooth_scroll::max_frame_ms);
     frame_ms = now;
-    const float tiles_per_ms = speed / 1000;
+    const float tiles_per_ms = tiles_per_second / 1000;
     const df::coord2d old_df_camera = df_camera_now();
-    DFHack::Coord2d<float> key_speed(0, 0); // how fast the held keys scroll, in tiles per ms
+    DFHack::Coord2d<float> speed(0, 0); // how fast the held keys scroll, in tiles per ms
     if (!last_fill.on_level(*window_z) || old_df_camera != df_camera_before_fill) {
         // Something else moved DF's camera: show that place first. The keys wait a frame.
         virtual_camera.jump_to(old_df_camera);
     } else {
         std::lock_guard<std::mutex> keys(key_mtx);
         held.forget_released_keys();
-        key_speed = {
+        speed = {
             tiles_per_ms * float(held.speed_factor(smooth_scroll::left, smooth_scroll::right)),
             tiles_per_ms * float(held.speed_factor(smooth_scroll::up, smooth_scroll::down))};
     }
-    const bool scrolled = key_speed.x != 0 || key_speed.y != 0;
+    const bool scrolled = speed.x != 0 || speed.y != 0;
     // DF keeps the tile in the middle of df_view on the map. Its camera is the top left tile of
     // df_view, so its limits are the first and last tile of the map, minus the way to the middle.
     const df::coord2d to_middle(main->dim_x / 2, main->dim_y / 2);
     const df::coord2d first_tile(0, 0);
     const df::coord2d last_tile(world->map.x_count - 1, world->map.y_count - 1);
     const df::coord2d new_df_camera = virtual_camera.move(
-        old_df_camera, key_speed, ms, first_tile - to_middle, last_tile - to_middle);
+        old_df_camera, speed, ms, first_tile - to_middle, last_tile - to_middle);
     if (scrolled) {
         *window_x = new_df_camera.x;
         *window_y = new_df_camera.y;
@@ -617,11 +617,12 @@ command_result smooth_scroll_command(color_ostream &out, std::vector<std::string
         const int tiles = string_to_int(params[1]);
         if (tiles < 1 || tiles > 200)
             return CR_WRONG_USAGE;
-        speed = float(tiles);
+        tiles_per_second = float(tiles);
     } else if (!params.empty()) {
         return CR_WRONG_USAGE;
     }
-    out.print("smooth-scroll is {}: a held key moves the map {} tiles per second\n", is_enabled ? "enabled" : "disabled", speed);
+    out.print("smooth-scroll is {}: a held key moves the map {} tiles per second\n",
+              is_enabled ? "enabled" : "disabled", tiles_per_second);
     return CR_OK;
 }
 

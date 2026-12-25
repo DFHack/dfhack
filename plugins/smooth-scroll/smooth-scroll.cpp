@@ -260,7 +260,7 @@ int slot_of(const df::graphic_viewportst *vp) {
 // resize after the fill: until the next fill the picture is drawn as is. Call with mtx held.
 DFHack::Coord2d<int32_t> shift_now(int32_t viewport_zoom_factor) {
     return last_fill.same_size(viewport_zoom_factor, gps->main_viewport)
-               ? virtual_camera.shift_px(viewport_zoom_factor)
+               ? virtual_camera.shift_px(df_camera_before_fill, viewport_zoom_factor)
                : DFHack::Coord2d<int32_t>(0, 0);
 }
 
@@ -281,7 +281,7 @@ void before_fill() {
     DFHack::Coord2d<float> velocity(0, 0); // how fast the held keys scroll, in tiles per ms
     if (!last_fill.on_level(*window_z) || old_df_camera != last_fill.df_view.df_camera) {
         // Something else moved DF's camera: show that place first. The keys wait a frame.
-        virtual_camera.jump_to_df_camera();
+        virtual_camera.jump_to(old_df_camera);
     } else {
         std::lock_guard<std::mutex> keys(key_mtx);
         held.forget_released_keys();
@@ -307,9 +307,8 @@ void before_fill() {
                                   main->screentexpos_old == last_fill.buf[0] &&
                                   now - last_fill.ms < stale_ms;
     if (!last_fill_usable) {
-        // The level or the zoom changed, say: the border and how far the virtual camera is behind
-        // DF's are for another place.
-        virtual_camera.jump_to_df_camera();
+        // The level or the zoom changed, say: the border is for another place.
+        virtual_camera.jump_to(df_camera_before_fill);
     } else if (scrolled && df_camera_before_fill != last_fill.df_view.df_camera) {
         border.update_graphics(last_fill.df_view, df_view_now(), [](df::coord2d tile) {
             tile_graphics graphics;
@@ -321,7 +320,7 @@ void before_fill() {
     }
     // Once caught up, virtual_view is the same as df_view, and the graphics would be old by the
     // next scroll.
-    if (virtual_camera.caught_up())
+    if (virtual_camera.is_at(df_camera_before_fill))
         border.graphics.clear();
     if (minimap.should_redraw(df_camera_before_fill != old_df_camera, scrolled, now)) {
         game->minimap.update = 1;
@@ -375,7 +374,8 @@ template <class DfFill> void fill_tiles_without_graphics(DfFill df_fill) {
         if (!gps->main_viewport)
             return;
         tiles = border.tiles_without_graphics(
-            virtual_camera.shift_px(last_fill.viewport_zoom_factor), df_view_now());
+            virtual_camera.shift_px(df_camera_before_fill, last_fill.viewport_zoom_factor),
+            df_view_now());
     }
     for (const auto &tile : tiles)
         fill_tile_without_graphics(tile.x, tile.y, df_fill);
@@ -394,7 +394,7 @@ void after_fill() {
         df_view.df_camera != df_camera_before_fill || *window_z != z_before_fill;
     if (moved_during_fill) {
         // Something else moved DF's camera: the border is for another place.
-        virtual_camera.jump_to_df_camera();
+        virtual_camera.jump_to(df_camera_before_fill);
         border.graphics.clear();
     }
     for (size_t s = 0; s < slots; ++s)
@@ -661,7 +661,7 @@ DFhackCExport command_result plugin_enable(color_ostream &out, bool enable) {
         last_fill.valid = false;
         std::lock_guard<std::mutex> keys(key_mtx);
         held.scroll_keys = {};
-        virtual_camera.jump_to_df_camera();
+        virtual_camera.jump_to(df_camera_before_fill);
     }
     is_enabled = enable;
     return CR_OK;

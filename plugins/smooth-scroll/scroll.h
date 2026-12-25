@@ -16,9 +16,8 @@
 //                   whole tile
 //   virtual_view    the part of the map that the virtual camera sees, and that the player gets to
 //                   see; the same size as df_view, but it can start partway into a tile
-//   tiles behind    how far the virtual camera is behind DF's camera, in tiles; can be fractional,
-//                   such as 0.7, and is at most 1 along x and 1 along y
-//   shift           the same in whole pixels: how far from its normal place DF's picture is drawn
+//   shift           how far from its normal place DF's picture is drawn, in whole pixels. This is
+//                   how far the virtual camera is behind DF's camera: at most a tile along x and y
 //   scroll          while a key is held: the virtual camera moves at a steady speed, and DF's
 //                   camera is on the next whole tile ahead of it
 //   catch up        after that: the virtual camera moves on to DF's camera and stops there
@@ -292,90 +291,77 @@ private:
     }
 };
 
-// The virtual camera: how far it is behind DF's camera, and how it scrolls and catches up.
+// The virtual camera: where it is, and how it scrolls and catches up.
 struct virtual_camera {
     // The virtual camera along x or y. In here each camera is only an x or a y.
-    // While a key is held, scroll() moves both cameras. When it is let go, the virtual camera is
-    // often partway through a tile, and catch_up() moves it on to DF's camera. For example, with
-    // both cameras at 10 and then D held for two frames, at 0.25 tiles a frame:
-    //   key    method     virtual_camera  df_camera  tiles_behind
-    //   held   scroll     10.25           11         0.75
-    //   held   scroll     10.5            11         0.5
-    //   up     catch_up   10.75           11         0.25
-    //   up     catch_up   11              11         0
     struct axis {
-        float tiles_behind = 0;   // df_camera minus virtual_camera; below 0 for left or up
-        float catch_up_speed = 0; // the speed of the last scroll, in tiles per ms
+        float pos = 0;   // where the virtual camera is, in tiles; can be fractional
+        float speed = 0; // of the last scroll, in tiles per ms
 
-        // For a frame without a held key: moves the virtual camera towards DF's camera, at the
-        // speed of the last scroll, and stops there. DF's camera stays where it is.
-        void catch_up(uint32_t elapsed_ms) {
-            const float step = catch_up_speed * float(elapsed_ms);
-            tiles_behind -= std::clamp(tiles_behind, -step, step);
-        }
-
-        // For a frame with a held key: moves the virtual camera at velocity, which is not 0.
-        // Returns where to put DF's camera: the next whole tile ahead of the virtual camera, or the
-        // same place if that is a whole tile.
-        int32_t scroll(int32_t old_df_camera, float velocity, uint32_t elapsed_ms,
-                       int32_t min_df_camera, int32_t max_df_camera) {
-            const bool forward = velocity > 0;
-            const float old_virtual_camera = float(old_df_camera) - tiles_behind;
+        // Moves the virtual camera towards a target, and stops there. While a key is held
+        // (velocity is not 0) that is DF's limit for its camera, so the virtual camera scrolls.
+        // After that it is DF's camera, so the virtual camera catches up, at the same speed.
+        // Returns where to put DF's camera: in a scroll on the next whole tile ahead of the virtual
+        // camera, or the same place if that is a whole tile. Else it stays where it is.
+        // For example, with both cameras at 10 and then D held for two frames, at 0.25 tiles a
+        // frame:
+        //   key    target       pos     DF's camera
+        //   held   DF's limit   10.25   11
+        //   held   DF's limit   10.5    11
+        //   up     11           10.75   11
+        //   up     11           11      11
+        int32_t move(int32_t df_camera, float velocity, uint32_t elapsed_ms, int32_t min_df_camera,
+                     int32_t max_df_camera) {
+            float target = float(df_camera);
             // If it is already past DF's limit, it goes on to the next whole tile.
-            const float limit =
-                forward ? std::max(float(max_df_camera), std::ceil(old_virtual_camera))
-                        : std::min(float(min_df_camera), std::floor(old_virtual_camera));
-            const float unlimited = old_virtual_camera + velocity * float(elapsed_ms);
-            const float new_virtual_camera =
-                forward ? std::min(unlimited, limit) : std::max(unlimited, limit);
-            const int32_t new_df_camera =
-                int32_t(forward ? std::ceil(new_virtual_camera) : std::floor(new_virtual_camera));
-            tiles_behind = float(new_df_camera) - new_virtual_camera;
-            catch_up_speed = std::fabs(velocity);
-            return new_df_camera;
-        }
-
-        // For every frame: scrolls if there is a velocity, so if a key is held, else catches up.
-        // Returns where to put DF's camera.
-        int32_t scroll_or_catch_up(int32_t df_camera, float velocity, uint32_t elapsed_ms,
-                                   int32_t min_df_camera, int32_t max_df_camera) {
+            if (velocity > 0)
+                target = std::max(float(max_df_camera), std::ceil(pos));
+            else if (velocity < 0)
+                target = std::min(float(min_df_camera), std::floor(pos));
             if (velocity != 0)
-                return scroll(df_camera, velocity, elapsed_ms, min_df_camera, max_df_camera);
-            catch_up(elapsed_ms);
-            return df_camera;
+                speed = std::fabs(velocity);
+            const float step = speed * float(elapsed_ms);
+            pos = std::clamp(target, pos - step, pos + step);
+            if (velocity == 0)
+                return df_camera;
+            return int32_t(velocity > 0 ? std::ceil(pos) : std::floor(pos));
         }
     };
 
     axis x_axis, y_axis;
 
+    // Moves the virtual camera for elapsed_ms, and returns where to put DF's camera.
+    // velocity is how fast the held keys scroll, in tiles per ms: below 0 for left or up, and 0
+    // along an axis without a held key. min_df_camera and max_df_camera are DF's limits for its
+    // camera.
+    df::coord2d move(df::coord2d df_camera, DFHack::Coord2d<float> velocity, uint32_t elapsed_ms,
+                     df::coord2d min_df_camera, df::coord2d max_df_camera) {
+        return df::coord2d(x_axis.move(df_camera.x, velocity.x, elapsed_ms, min_df_camera.x,
+                                       max_df_camera.x),
+                           y_axis.move(df_camera.y, velocity.y, elapsed_ms, min_df_camera.y,
+                                       max_df_camera.y));
+    }
+
+    // Puts the virtual camera where DF's camera is. Needed when something else moved that one.
+    void jump_to(df::coord2d df_camera) {
+        x_axis.pos = df_camera.x;
+        y_axis.pos = df_camera.y;
+    }
+
+    // Whether the virtual camera is where DF's camera is.
+    bool is_at(df::coord2d df_camera) const {
+        return x_axis.pos == df_camera.x && y_axis.pos == df_camera.y;
+    }
+
     // How far from its normal place DF's picture is drawn, in pixels. It rounds down like
     // tile_start_px: a shift of 26 pixels for a tile of 25.75 would leave a gap of a pixel at the
     // edge of virtual_view, as the border tile starts only 25 pixels before df_view.
-    DFHack::Coord2d<int32_t> shift_px(int32_t viewport_zoom_factor) const {
+    DFHack::Coord2d<int32_t> shift_px(df::coord2d df_camera, int32_t viewport_zoom_factor) const {
         const auto px = [viewport_zoom_factor](float tiles) {
             return int32_t(tiles * float(viewport_zoom_factor) / 4);
         };
-        return {px(x_axis.tiles_behind), px(y_axis.tiles_behind)};
+        return {px(df_camera.x - x_axis.pos), px(df_camera.y - y_axis.pos)};
     }
-
-    // Moves the virtual camera for elapsed_ms, and returns where to put DF's camera.
-    // velocity is how fast the held keys scroll, in tiles per ms: below 0 for left or up, and 0
-    // along an axis without a held key. The virtual camera catches up along that axis, and DF's
-    // camera stays where it is. min_df_camera and max_df_camera are DF's limits for its camera.
-    df::coord2d move(df::coord2d df_camera, DFHack::Coord2d<float> velocity, uint32_t elapsed_ms,
-                     df::coord2d min_df_camera, df::coord2d max_df_camera) {
-        return df::coord2d(
-            x_axis.scroll_or_catch_up(df_camera.x, velocity.x, elapsed_ms, min_df_camera.x,
-                                      max_df_camera.x),
-            y_axis.scroll_or_catch_up(df_camera.y, velocity.y, elapsed_ms, min_df_camera.y,
-                                      max_df_camera.y));
-    }
-
-    // Puts the virtual camera where DF's camera is.
-    void jump_to_df_camera() { x_axis.tiles_behind = y_axis.tiles_behind = 0; }
-
-    // Whether the virtual camera is where DF's camera is.
-    bool caught_up() const { return x_axis.tiles_behind == 0 && y_axis.tiles_behind == 0; }
 };
 
 // When to have DF redraw the minimap, which shows a box where DF's camera is. A redraw takes about

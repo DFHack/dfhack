@@ -23,6 +23,7 @@
 #include <dlfcn.h>
 
 #include "Core.h"
+#include "dfhack_llimits.h"  // for luai_mutex()
 #include "lua.h"
 #include "lauxlib.h"
 #include "lstate.h"
@@ -232,10 +233,9 @@ void inspect_lua_state(std::ofstream &crashlog, lua_State *L) {
     // handler and usually still holds the state mutex, so trylock typically
     // fails and we walk the state read-only - its only writer is suspended
     // anyway. If we do acquire it, no other thread is inside the VM.
-    // Mirror of struct lua_extra_state in depends/lua/include/dfhack_llimits.h:
-    // the extraspace slot holds a pointer to the state's recursive mutex.
+    // luai_mutex() returns a pointer to the state's recursive mutex.
     bool locked = false;
-    auto *mutex = *reinterpret_cast<pthread_mutex_t**>(lua_getextraspace(L));
+    auto *mutex = luai_mutex(L);
     if (mutex)
         locked = pthread_mutex_trylock(mutex) == 0;
     if (!locked)

@@ -290,8 +290,8 @@ private:
 
 // The virtual camera: where it is, and how it scrolls and catches up.
 struct virtual_camera {
-    DFHack::Coord2d<float> pos{0, 0};   // where it is, in tiles; can be fractional
-    DFHack::Coord2d<float> speed{0, 0}; // of the last scroll along x and along y, in tiles per ms
+    DFHack::Coord2d<float> pos{0, 0};            // where it is, in tiles; can be fractional
+    DFHack::Coord2d<float> last_key_speed{0, 0}; // the last key_speed (see move) that was not 0, along x and along y
 
     // Moves the virtual camera for elapsed_ms, and returns the new place for DF's camera.
     // While a key is held, DF's camera goes ahead. The virtual camera always moves towards it and
@@ -302,25 +302,27 @@ struct virtual_camera {
     //   held   11          10.5
     //   up     11          10.75
     //   up     11          11
-    // velocity is how fast the held keys scroll, in tiles per ms: below 0 for left or up, and 0
+    // key_speed is how fast the held keys scroll, in tiles per ms: below 0 for left or up, and 0
     // along an axis without a held key.
     // min_df_camera and max_df_camera are the lowest and highest places on the map that DF lets its
     // camera be. The first or last tile of the map is then in the middle of df_view. For example,
     // along x that is -12 and 179 for a map of 192 tiles and a df_view of 25.
-    df::coord2d move(df::coord2d old_df_camera, DFHack::Coord2d<float> velocity,
+    df::coord2d move(df::coord2d old_df_camera, DFHack::Coord2d<float> key_speed,
                      uint32_t elapsed_ms, df::coord2d min_df_camera, df::coord2d max_df_camera) {
-        // How far the virtual camera may go in this frame. Without a held key, speed is still that of
-        // the last scroll, so that it catches up at the same speed.
-        if (velocity.x != 0)
-            speed.x = std::fabs(velocity.x);
-        if (velocity.y != 0)
-            speed.y = std::fabs(velocity.y);
-        const DFHack::Coord2d<float> step = speed * float(elapsed_ms);
+        if (key_speed.x != 0)
+            last_key_speed.x = key_speed.x;
+        if (key_speed.y != 0)
+            last_key_speed.y = key_speed.y;
+
+        // How far the virtual camera may go in this frame. After the key is let go, it catches up at
+        // the last speed.
+        const DFHack::Coord2d<float> step(std::fabs(last_key_speed.x) * float(elapsed_ms),
+                                          std::fabs(last_key_speed.y) * float(elapsed_ms));
 
         // First DF's camera goes ahead, if a key is held.
         const df::coord2d new_df_camera(
-            tile_ahead(pos.x, velocity.x, step.x, old_df_camera.x, min_df_camera.x, max_df_camera.x),
-            tile_ahead(pos.y, velocity.y, step.y, old_df_camera.y, min_df_camera.y, max_df_camera.y));
+            tile_ahead(pos.x, key_speed.x, step.x, old_df_camera.x, min_df_camera.x, max_df_camera.x),
+            tile_ahead(pos.y, key_speed.y, step.y, old_df_camera.y, min_df_camera.y, max_df_camera.y));
 
         // Then the virtual camera moves towards it, with or without a held key.
         pos = {move_towards(pos.x, new_df_camera.x, step.x), move_towards(pos.y, new_df_camera.y, step.y)};
@@ -329,11 +331,11 @@ struct virtual_camera {
 
     // Where DF's camera goes along x or y. With a held key that is the next whole tile ahead of the
     // virtual camera, once that has moved by step. Without one, DF's camera stays where it is.
-    static int32_t tile_ahead(float virtual_camera, float velocity, float step,
+    static int32_t tile_ahead(float virtual_camera, float key_speed, float step,
                               int32_t old_df_camera, int32_t min_df_camera, int32_t max_df_camera) {
-        if (velocity == 0)
+        if (key_speed == 0)
             return old_df_camera;
-        const float ahead = velocity > 0 ? std::ceil(virtual_camera + step) : std::floor(virtual_camera - step);
+        const float ahead = key_speed > 0 ? std::ceil(virtual_camera + step) : std::floor(virtual_camera - step);
         // A script may have put DF's camera past its limits; jumping back would leave a gap.
         return std::clamp(int32_t(ahead), std::min(min_df_camera, old_df_camera), std::max(max_df_camera, old_df_camera));
     }

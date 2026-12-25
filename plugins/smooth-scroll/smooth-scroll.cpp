@@ -284,7 +284,7 @@ void before_fill() {
         virtual_camera.jump_to_df_camera();
     } else {
         std::lock_guard<std::mutex> keys(key_mtx);
-        held.next_frame();
+        held.forget_released_keys();
         velocity = {
             tiles_per_ms * float(held.speed_factor(smooth_scroll::left, smooth_scroll::right)),
             tiles_per_ms * float(held.speed_factor(smooth_scroll::up, smooth_scroll::down))};
@@ -323,7 +323,7 @@ void before_fill() {
     // next scroll.
     if (virtual_camera.caught_up())
         border.graphics.clear();
-    if (minimap.next_frame(df_camera_before_fill != old_df_camera, scrolled, now)) {
+    if (minimap.should_redraw(df_camera_before_fill != old_df_camera, scrolled, now)) {
         game->minimap.update = 1;
         game->minimap.mustmake = 1;
     }

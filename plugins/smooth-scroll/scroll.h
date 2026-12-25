@@ -221,9 +221,10 @@ struct held_keys {
         key.frames_released = 0;
     }
 
-    // Call once a frame, before speed_factor. Ends the scroll of every key that is up, but not
-    // before it moved the virtual camera for one frame, so that the shortest tap does something.
-    void next_frame() {
+    // Ends the scroll of every key that is up, but not before it moved the virtual camera for one
+    // frame, so that the shortest tap does something. Also stops matching keys that were let go
+    // too long ago (see tap_counts_for_frames). Call once a frame, before speed_factor.
+    void forget_released_keys() {
         for (auto &key : keyboard)
             if (!key.is_down && key.press_number && ++key.frames_released > tap_counts_for_frames)
                 key.press_number = 0;
@@ -372,10 +373,10 @@ struct minimap_redraw {
     bool redraw_due = false; // DF's camera moved since the last redraw
     uint32_t last_redraw_ms = 0;
 
-    // Call once a frame. Returns true if DF should redraw the minimap now. If DF's camera
+    // Whether DF should redraw the minimap now; if so, the caller has it do that. If DF's camera
     // moved since the last redraw, that is every interval_ms during a scroll and once more when it
-    // ends, so that the box ends up in the right place.
-    bool next_frame(bool df_camera_moved, bool scrolling, uint32_t now_ms) {
+    // ends, so that the box ends up in the right place. Call once a frame.
+    bool should_redraw(bool df_camera_moved, bool scrolling, uint32_t now_ms) {
         redraw_due |= df_camera_moved;
         if (!redraw_due || (scrolling && now_ms - last_redraw_ms < interval_ms))
             return false;

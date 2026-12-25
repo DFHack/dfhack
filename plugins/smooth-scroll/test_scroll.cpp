@@ -328,12 +328,12 @@ void test_minimap() {
     minimap_redraw m;
     int n = 0;
     for (uint32_t now = 1000; now < 1960; now += 20)
-        n += m.next_frame(true, true, now);
-    assert(n == 5 && m.next_frame(false, false, 1960) && !m.next_frame(false, false, 2400));
-    assert(m.next_frame(true, true, 3000) && !m.next_frame(false, true, 3300));
+        n += m.should_redraw(true, true, now);
+    assert(n == 5 && m.should_redraw(false, false, 1960) && !m.should_redraw(false, false, 2400));
+    assert(m.should_redraw(true, true, 3000) && !m.should_redraw(false, true, 3300));
     // DF's camera stands still at the edge of the map while the key is still held.
-    assert(m.next_frame(true, true, 4000) && !m.next_frame(true, true, 4100));
-    assert(m.next_frame(false, true, 4200));
+    assert(m.should_redraw(true, true, 4000) && !m.should_redraw(true, true, 4100));
+    assert(m.should_redraw(false, true, 4200));
 }
 
 // Keys: each direction takes the key that went down last, until that key is up.
@@ -342,9 +342,9 @@ void test_keys() {
     held_keys h;
     const auto set = [&](size_t code, bool is_down) {
         h.key_event(code, is_down);
-        h.next_frame();
+        h.forget_released_keys();
     };
-    h.next_frame();
+    h.forget_released_keys();
     assert(!h.start_scroll(up, false) && h.speed_factor(up, down) == 0); // a script's key
     set(v, true); // some other key is held all along
     set(w, true);
@@ -354,20 +354,20 @@ void test_keys() {
     set(v, true); // SDL repeats the other key: it did not go down again
     assert(h.start_scroll(right, false) && h.speed_factor(left, right) == 1);
     assert(h.speed_factor(up, down) == -1);
-    h.next_frame();
+    h.forget_released_keys();
     set(w, false);
     assert(h.speed_factor(up, down) == 0 && h.speed_factor(left, right) == 1);
     set(shift, true);
     assert(h.start_scroll(right, true) && h.speed_factor(left, right) == 2);
     set(v, false);
     for (int i = 0; i < held_keys::tap_counts_for_frames; ++i)
-        h.next_frame();
+        h.forget_released_keys();
     assert(h.speed_factor(left, right) == 2);
     assert(!h.start_scroll(up, false)); // the one key down already scrolls right
     set(d, false);
     assert(h.speed_factor(left, right) == 0);
     for (int i = 0; i < held_keys::tap_counts_for_frames; ++i)
-        h.next_frame();
+        h.forget_released_keys();
     assert(!h.start_scroll(left, true)); // only Shift is down
 
     // A tap moves the virtual camera for one frame, also if it is over before DF handles it or
@@ -379,12 +379,12 @@ void test_keys() {
             assert(h.start_scroll(right, false));
         h.key_event(d, false);
         if (late) {
-            h.next_frame();
+            h.forget_released_keys();
             assert(h.start_scroll(right, false));
         }
-        h.next_frame();
+        h.forget_released_keys();
         assert(h.speed_factor(left, right) == 1);
-        h.next_frame();
+        h.forget_released_keys();
         assert(h.speed_factor(left, right) == 0);
     }
     h.key_event(4000, true); // no such key
@@ -413,16 +413,16 @@ void test_keys() {
                 for (const auto &[code, dir] : {std::pair{key_up, up}, {key_right, right}}) {
                     set(code, true); // pressed alone once, which tells the key
                     assert(h.start_scroll(dir, false));
-                    h.next_frame();
+                    h.forget_released_keys();
                     set(code, false);
                     for (int i = 0; i < held_keys::tap_counts_for_frames; ++i)
-                        h.next_frame();
+                        h.forget_released_keys();
                 }
             h.key_event(up_first ? key_up : key_right, true);
             h.key_event(up_first ? key_right : key_up, true);
             assert(h.start_scroll(up_first ? up : right, false));
             assert(h.start_scroll(up_first ? right : up, false));
-            h.next_frame();
+            h.forget_released_keys();
             assert(h.speed_factor(left, right) == 1 && h.speed_factor(up, down) == -1);
             set(key_up, false);
             assert(h.speed_factor(left, right) == 1 && h.speed_factor(up, down) == 0);
@@ -449,7 +449,7 @@ void test_held_for_long() {
     for (const bool fast : {true, false}) { // with Shift, then without
         assert(h.start_scroll(up, fast) && h.speed_factor(up, down) == (fast ? -2 : -1));
         for (int i = 0; i < 100; ++i)
-            h.next_frame();
+            h.forget_released_keys();
         assert(h.speed_factor(up, down) == (fast ? -2 : -1));
     }
     h.stop_scroll(up);
@@ -485,7 +485,7 @@ void test_keys_that_count() {
         h.key_event(w, true);
         h.key_event(w, false);
         for (int i = 0; i < frames; ++i)
-            h.next_frame();
+            h.forget_released_keys();
         assert(h.start_scroll(up, false) == (frames == 4));
     }
     for (size_t modifier = 224; modifier <= 231; ++modifier) {

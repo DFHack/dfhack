@@ -149,8 +149,8 @@ template <class Graphics> struct border_tiles {
         });
     }
 
-    // The border tiles in virtual_view that we have no graphics of, and that were not in the old
-    // df_view either (update_graphics copies the graphics of those that were).
+    // The border tiles in virtual_view that we have no graphics of. Call update_graphics first: it
+    // adds the graphics of those that were in the old df_view.
     //
     // A diagonal scroll has such tiles: one for each tile it moves along x and one for each along
     // y. Say DF's camera goes from (10, 10) to (11, 11), and df_view is 20 by 20. Column 10
@@ -162,11 +162,10 @@ template <class Graphics> struct border_tiles {
     // shift is as in each_border_tile_in_virtual_view. The caller gets the graphics of these tiles
     // and adds them to graphics.
     std::vector<df::coord2d> tiles_without_graphics(DFHack::Coord2d<int32_t> shift,
-                                                    const df_view &old_df_view,
-                                                    const df_view &new_df_view) const {
+                                                    const df_view &df_view) const {
         std::vector<df::coord2d> tiles;
-        new_df_view.each_border_tile_in_virtual_view(shift, [&](df::coord2d tile) {
-            if (!old_df_view.contains(tile) && !graphics.contains(tile))
+        df_view.each_border_tile_in_virtual_view(shift, [&](df::coord2d tile) {
+            if (!graphics.contains(tile))
                 tiles.push_back(tile);
         });
         return tiles;

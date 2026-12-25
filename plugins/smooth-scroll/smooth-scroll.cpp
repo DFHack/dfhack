@@ -23,11 +23,12 @@
 //   logic hook            shifts the mouse, so that DF names the tile drawn under it
 //   feed hook             undoes DF's move of its camera for a held key and notes its direction
 //   render hook
-//     before_fill         moves the virtual camera on, and DF's camera with it if a key is held
+//     before_fill         moves the virtual camera on, and DF's camera with it if a key is held;
+//                         copies the tiles that this takes out of df_view to the border
 //     fill_tiles_without_graphics
 //                         has DF fill the border tiles that we have no graphics of
 //     DF's own render     fills the viewport arrays for the tiles its camera sees
-//     after_fill          copies tiles that a held key's move took out of df_view to the border
+//     after_fill          notes what DF filled, for the next frame
 //   update_full_viewport  DF draws the arrays shifted, then the border tiles in virtual_view
 //   update_all hook       puts DF's origin back, and DF draws the interface
 // The logic, feed and render hooks run on the simulation thread, the rest on DF's main thread,
@@ -140,7 +141,7 @@ viewport_tile read_tile(const df::graphic_viewportst *vp, df::coord2d place) {
     return tile;
 }
 
-// Reads a tile from the _old arrays, which DF showed before its latest fill.
+// Reads a tile from the _old arrays. Before a fill, they hold the fill before it.
 viewport_tile read_old_tile(const df::graphic_viewportst *vp, df::coord2d place) {
     const size_t index = array_index(vp, place);
     viewport_tile tile;
@@ -168,18 +169,18 @@ std::mutex key_mtx; // for held: a key event can come in while the feed hook run
 smooth_scroll::held_keys held;
 float speed = smooth_scroll::default_speed; // tiles per second
 uint32_t frame_ms = 0; // when the virtual camera last moved on
-bool scrolled = false; // a held key moved the virtual camera for the fill under way
-df::coord2d df_camera_before_fill; // where DF's camera was when that fill began, after any scroll
-int32_t z_before_fill = 0;         // and its level
+// Where DF's camera was just before DF's latest fill, after any scroll, and its level.
+df::coord2d df_camera_before_fill;
+int32_t z_before_fill = 0;
 // DF's latest fill of the viewport arrays.
 struct latest_fill {
     bool valid = false;
     smooth_scroll::df_view df_view;
     int32_t z = 0;
     int32_t viewport_zoom_factor = 0;
-    uint32_t ms = 0;                 // when
-    const void *buf = nullptr;       // the main viewport's array it went into
-    std::array<bool, slots> drawn{}; // the viewports DF drew
+    uint32_t ms = 0; // when
+    // For each viewport, the array it went into; null if DF did not draw that viewport.
+    std::array<const void *, slots> buf{};
 
     bool on_level(int32_t level) const { return valid && z == level; }
     bool same_size(int32_t zoom_now, const df::graphic_viewportst *main) const {
@@ -266,13 +267,17 @@ DFHack::Coord2d<int32_t> shift_now(int32_t viewport_zoom_factor) {
 // Runs on the simulation thread just before fort mode fills the viewport arrays. DF draws
 // each frame right after its fill, so moving the cameras here once a frame is enough.
 void before_fill() {
+    auto *r = virtual_cast<df::renderer_2d_base>(enabler->renderer);
+    const df::graphic_viewportst *main = gps->main_viewport;
+    if (!r || !main)
+        return;
+
     std::lock_guard<std::mutex> lock(mtx);
     const uint32_t now = now_ms();
     const uint32_t ms = std::min(now - frame_ms, smooth_scroll::max_frame_ms);
     frame_ms = now;
     const float tiles_per_ms = speed / 1000;
     const df::coord2d old_df_camera = df_camera_now();
-    const df::graphic_viewportst *main = gps->main_viewport;
     DFHack::Coord2d<float> velocity(0, 0); // how fast the held keys scroll, in tiles per ms
     if (!last_fill.on_level(*window_z) || old_df_camera != last_fill.df_view.df_camera) {
         // Something else moved DF's camera: show that place first. The keys wait a frame.
@@ -280,14 +285,13 @@ void before_fill() {
     } else {
         std::lock_guard<std::mutex> keys(key_mtx);
         held.next_frame();
-        if (main)
-            velocity = {
-                tiles_per_ms * float(held.speed_factor(smooth_scroll::left, smooth_scroll::right)),
-                tiles_per_ms * float(held.speed_factor(smooth_scroll::up, smooth_scroll::down))};
+        velocity = {
+            tiles_per_ms * float(held.speed_factor(smooth_scroll::left, smooth_scroll::right)),
+            tiles_per_ms * float(held.speed_factor(smooth_scroll::up, smooth_scroll::down))};
     }
-    scrolled = velocity.x != 0 || velocity.y != 0;
+    const bool scrolled = velocity.x != 0 || velocity.y != 0;
     // DF's own limits for its camera: half a df_view past the edge of the map.
-    const int32_t half_x = main ? main->dim_x / 2 : 0, half_y = main ? main->dim_y / 2 : 0;
+    const int32_t half_x = main->dim_x / 2, half_y = main->dim_y / 2;
     const df::coord2d new_df_camera = virtual_camera.move(
         old_df_camera, velocity, ms, df::coord2d(-half_x, -half_y),
         df::coord2d(world->map.x_count - half_x - 1, world->map.y_count - half_y - 1));
@@ -297,6 +301,28 @@ void before_fill() {
     }
     df_camera_before_fill = df_camera_now();
     z_before_fill = *window_z;
+    // The _old arrays hold the last fill only if DF swapped them with the others once since then.
+    const bool last_fill_usable = last_fill.on_level(*window_z) &&
+                                  last_fill.same_size(r->viewport_zoom_factor, main) &&
+                                  main->screentexpos_old == last_fill.buf[0] &&
+                                  now - last_fill.ms < stale_ms;
+    if (!last_fill_usable) {
+        // The level or the zoom changed, say: the border and how far the virtual camera is behind
+        // DF's are for another place.
+        virtual_camera.jump_to_df_camera();
+    } else if (scrolled && df_camera_before_fill != last_fill.df_view.df_camera) {
+        border.update_graphics(last_fill.df_view, df_view_now(), [](df::coord2d tile) {
+            tile_graphics graphics;
+            for (size_t s = 0; s < slots; ++s)
+                if (const auto *vp = drawn_vp(s); vp && vp->screentexpos_old == last_fill.buf[s])
+                    graphics[s] = read_old_tile(vp, tile - last_fill.df_view.df_camera);
+            return graphics;
+        });
+    }
+    // Once caught up, virtual_view is the same as df_view, and the graphics would be old by the
+    // next scroll.
+    if (virtual_camera.caught_up())
+        border.graphics.clear();
     if (minimap.next_frame(df_camera_before_fill != old_df_camera, scrolled, now)) {
         game->minimap.update = 1;
         game->minimap.mustmake = 1;
@@ -346,12 +372,10 @@ template <class DfFill> void fill_tiles_without_graphics(DfFill df_fill) {
     std::vector<df::coord2d> tiles;
     {
         std::lock_guard<std::mutex> lock(mtx);
-        if (!gps->main_viewport ||
-            !last_fill.same_size(last_fill.viewport_zoom_factor, gps->main_viewport))
+        if (!gps->main_viewport)
             return;
-        tiles =
-            border.tiles_without_graphics(virtual_camera.shift_px(last_fill.viewport_zoom_factor),
-                                          last_fill.df_view, df_view_now());
+        tiles = border.tiles_without_graphics(
+            virtual_camera.shift_px(last_fill.viewport_zoom_factor), df_view_now());
     }
     for (const auto &tile : tiles)
         fill_tile_without_graphics(tile.x, tile.y, df_fill);
@@ -365,41 +389,21 @@ void after_fill() {
         return;
 
     std::lock_guard<std::mutex> lock(mtx);
-    const uint32_t now = now_ms();
     const auto df_view = df_view_now();
     const bool moved_during_fill =
         df_view.df_camera != df_camera_before_fill || *window_z != z_before_fill;
-    // The _old arrays hold the previous fill only if DF swapped once since then.
-    const bool last_fill_usable = last_fill.on_level(*window_z) &&
-                                  last_fill.same_size(r->viewport_zoom_factor, main) &&
-                                  main->screentexpos_old == last_fill.buf &&
-                                  now - last_fill.ms < stale_ms;
-    if (!last_fill_usable || moved_during_fill) {
-        // The level or the zoom changed, say, or something else moved DF's camera during the fill.
-        // How far behind it we are and the border are then for another place. With both cameras
-        // together the border is emptied below.
+    if (moved_during_fill) {
+        // Something else moved DF's camera: the border is for another place.
         virtual_camera.jump_to_df_camera();
-    } else if (scrolled && df_view.df_camera != last_fill.df_view.df_camera) {
-        border.update_graphics(last_fill.df_view, df_view, [](df::coord2d tile) {
-            tile_graphics graphics;
-            for (size_t s = 0; s < slots; ++s)
-                if (last_fill.drawn[s] && drawn_vp(s)) // else its _old arrays hold other tiles
-                    graphics[s] = read_old_tile(drawn_vp(s), tile - last_fill.df_view.df_camera);
-            return graphics;
-        });
-    }
-    // Once caught up, virtual_view is the same as df_view, and the graphics would be old by the
-    // next scroll.
-    if (virtual_camera.caught_up())
         border.graphics.clear();
+    }
     for (size_t s = 0; s < slots; ++s)
-        last_fill.drawn[s] = drawn_vp(s) != nullptr;
+        last_fill.buf[s] = drawn_vp(s) ? drawn_vp(s)->screentexpos : nullptr;
     last_fill.valid = !moved_during_fill; // DF may have filled the arrays before or after that move
     last_fill.df_view = df_view;
     last_fill.z = *window_z;
     last_fill.viewport_zoom_factor = r->viewport_zoom_factor;
-    last_fill.ms = now;
-    last_fill.buf = main->screentexpos;
+    last_fill.ms = now_ms();
 }
 
 // DF takes the mouse to be over the tile at its place in the arrays. While the picture is

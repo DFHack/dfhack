@@ -38,16 +38,15 @@ struct cameras {
                                                       df::coord2d(-12, -8), df::coord2d(179, 183));
         df_x = moved.x;
         df_y = moved.y;
-        fill_tiles_without_graphics(px, py);
         if (df_x != px || df_y != py)
             update_border(px, py);
         if (virtual_camera.caught_up())
             border.graphics.clear();
+        fill_tiles_without_graphics(px, py);
     }
-    // As the plugin does, before the tiles that left df_view are copied.
+    // As the plugin does, after the tiles that left df_view are copied.
     void fill_tiles_without_graphics(int32_t from_x, int32_t from_y) {
-        const auto tiles = border.tiles_without_graphics(virtual_camera.shift_px(zoom),
-                                                         view_at(from_x, from_y), view());
+        const auto tiles = border.tiles_without_graphics(virtual_camera.shift_px(zoom), view());
         assert(tiles.size() <= size_t(std::abs(df_x - from_x) + std::abs(df_y - from_y)));
         for (const auto &t : tiles)
             border.graphics[t] = number(t.x, t.y);

@@ -324,8 +324,10 @@ struct virtual_camera {
             tile_ahead(pos.x, new_speed.x, step.x, old_df_camera.x, min_df_camera.x, max_df_camera.x),
             tile_ahead(pos.y, new_speed.y, step.y, old_df_camera.y, min_df_camera.y, max_df_camera.y));
 
-        // Then the virtual camera moves towards it, with or without a held key.
-        pos = {move_towards(pos.x, new_df_camera.x, step.x), move_towards(pos.y, new_df_camera.y, step.y)};
+        // Then the virtual camera moves towards it by at most step, with or without a held key. For
+        // example, from 10.5 towards 11 with a step of 0.25 gives 10.75.
+        pos.x = std::clamp(float(new_df_camera.x), pos.x - step.x, pos.x + step.x);
+        pos.y = std::clamp(float(new_df_camera.y), pos.y - step.y, pos.y + step.y);
         return new_df_camera;
     }
 
@@ -339,10 +341,6 @@ struct virtual_camera {
         // A script may have put DF's camera past its limits; jumping back would leave a gap.
         return std::clamp(int32_t(ahead), std::min(min_df_camera, old_df_camera), std::max(max_df_camera, old_df_camera));
     }
-
-    // Goes along x or y towards a place, by at most step. For example, from 10.5 towards 11 with a
-    // step of 0.25 gives 10.75.
-    static float move_towards(float from, float to, float step) { return std::clamp(to, from - step, from + step); }
 
     // Puts the virtual camera at this place, without scrolling there.
     void jump_to(df::coord2d df_camera) { pos = {float(df_camera.x), float(df_camera.y)}; }
@@ -374,11 +372,13 @@ struct minimap_redraw {
     // ends, so that the box ends up in the right place. Call once a frame.
     bool should_redraw(bool df_camera_moved, bool scrolling, uint32_t now_ms) {
         redraw_due |= df_camera_moved;
-        if (!redraw_due || (scrolling && now_ms - last_redraw_ms < interval_ms))
-            return false;
-        redraw_due = false;
-        last_redraw_ms = now_ms;
-        return true;
+        const bool too_soon = scrolling && now_ms - last_redraw_ms < interval_ms;
+        if (redraw_due && !too_soon) {
+            redraw_due = false;
+            last_redraw_ms = now_ms;
+            return true;
+        }
+        return false;
     }
 };
 

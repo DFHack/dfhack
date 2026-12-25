@@ -1,10 +1,11 @@
 // Scroll the map smoothly instead of jumping several tiles per key press.
 //
 // DF's camera can only be on a whole tile. While a scroll key is held in fort mode, DF's own move
-// of its camera is undone and a virtual camera moves at a steady speed instead, until the key is
-// up. DF's camera stays on the next whole tile ahead of it, and DF's picture is drawn shifted by
-// the part of a tile between the two. When anything else moves DF's camera, the virtual camera
-// jumps there too, so the map jumps as it does without this plugin.
+// of its camera is undone and a virtual camera moves at a steady speed instead. DF's camera stays
+// on the next whole tile ahead of it, and DF's picture is drawn shifted by the part of a tile
+// between the two. When the key is let go, the virtual camera moves on to that whole tile and stops
+// there. When anything else moves DF's camera, the virtual camera jumps there too, so the map jumps
+// as it does without this plugin.
 //
 // DF fills the per-tile arrays of each viewport for exactly the tiles that its camera sees
 // (df_view), so the virtual camera sees tiles that are not in them. DF keeps the arrays it showed

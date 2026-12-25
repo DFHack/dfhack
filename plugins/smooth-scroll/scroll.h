@@ -80,8 +80,7 @@ struct df_view {
     int32_t dim_x = 0, dim_y = 0; // how many columns and rows of tiles it has
 
     bool contains(df::coord2d tile) const {
-        return tile.x >= df_camera.x && tile.x < df_camera.x + dim_x &&
-               tile.y >= df_camera.y && tile.y < df_camera.y + dim_y;
+        return tile.x >= df_camera.x && tile.x < df_camera.x + dim_x && tile.y >= df_camera.y && tile.y < df_camera.y + dim_y;
     }
 
     // Whether a map tile is in the border: exactly one tile outside this view, corners included.
@@ -159,8 +158,7 @@ template <class Graphics> struct border_tiles {
     //
     // shift is as in each_border_tile_in_virtual_view. The caller gets the graphics of these tiles
     // and adds them to graphics.
-    std::vector<df::coord2d> tiles_without_graphics(DFHack::Coord2d<int32_t> shift,
-                                                    const df_view &df_view) const {
+    std::vector<df::coord2d> tiles_without_graphics(DFHack::Coord2d<int32_t> shift, const df_view &df_view) const {
         std::vector<df::coord2d> tiles;
         df_view.each_border_tile_in_virtual_view(shift, [&](df::coord2d tile) {
             if (!graphics.contains(tile))
@@ -311,16 +309,15 @@ struct virtual_camera {
     // along x that is -12 and 179 for a map of 192 tiles and a df_view of 25.
     df::coord2d move(df::coord2d old_df_camera, DFHack::Coord2d<float> velocity,
                      uint32_t elapsed_ms, df::coord2d min_df_camera, df::coord2d max_df_camera) {
+        // speed stays as it is without a held key, so the virtual camera catches up at the same speed.
         if (velocity.x != 0)
             speed.x = std::fabs(velocity.x);
         if (velocity.y != 0)
             speed.y = std::fabs(velocity.y);
         const DFHack::Coord2d<float> step = speed * float(elapsed_ms);
         const df::coord2d new_df_camera(
-            tile_ahead(pos.x, velocity.x, step.x, old_df_camera.x, min_df_camera.x,
-                       max_df_camera.x),
-            tile_ahead(pos.y, velocity.y, step.y, old_df_camera.y, min_df_camera.y,
-                       max_df_camera.y));
+            tile_ahead(pos.x, velocity.x, step.x, old_df_camera.x, min_df_camera.x, max_df_camera.x),
+            tile_ahead(pos.y, velocity.y, step.y, old_df_camera.y, min_df_camera.y, max_df_camera.y));
         pos = {std::clamp(float(new_df_camera.x), pos.x - step.x, pos.x + step.x),
                std::clamp(float(new_df_camera.y), pos.y - step.y, pos.y + step.y)};
         return new_df_camera;
@@ -332,12 +329,9 @@ struct virtual_camera {
                               int32_t old_df_camera, int32_t min_df_camera, int32_t max_df_camera) {
         if (velocity == 0)
             return old_df_camera;
-        const float ahead = velocity > 0 ? std::ceil(virtual_camera + step)
-                                         : std::floor(virtual_camera - step);
-        // A script can put DF's camera past its limits. It then goes no further, but does not jump
-        // back to the limit either.
-        return std::clamp(int32_t(ahead), std::min(min_df_camera, old_df_camera),
-                          std::max(max_df_camera, old_df_camera));
+        const float ahead = velocity > 0 ? std::ceil(virtual_camera + step) : std::floor(virtual_camera - step);
+        // A script may have put DF's camera past its limits; jumping back would leave a gap.
+        return std::clamp(int32_t(ahead), std::min(min_df_camera, old_df_camera), std::max(max_df_camera, old_df_camera));
     }
 
     // Puts the virtual camera at this place, without scrolling there.

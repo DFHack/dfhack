@@ -184,8 +184,7 @@ struct latest_fill {
 
     bool on_level(int32_t level) const { return valid && z == level; }
     bool same_size(int32_t zoom_now, const df::graphic_viewportst *main) const {
-        return zoom_now == viewport_zoom_factor && main->dim_x == df_view.dim_x &&
-               main->dim_y == df_view.dim_y;
+        return zoom_now == viewport_zoom_factor && main->dim_x == df_view.dim_x && main->dim_y == df_view.dim_y;
     }
 } last_fill;
 // The origin as DF set it, while the renderer has the shifted one; empty when it is not shifted.
@@ -229,8 +228,7 @@ const df::graphic_viewportst *drawn_vp(size_t s) {
 // the top of the window: nothing is drawn there, so that it stays black. Call with mtx held.
 void shift_origin(df::renderer_2d_base *r, DFHack::Coord2d<int32_t> shift) {
     // Direct3D 9 does not take an area that goes past the window, as the map's last tiles do.
-    const SDL_Rect area = {r->origin_x, r->origin_y, r->cur_w - r->origin_x,
-                           r->cur_h - r->origin_y};
+    const SDL_Rect area = {r->origin_x, r->origin_y, r->cur_w - r->origin_x, r->cur_h - r->origin_y};
     df_origin.emplace(r->origin_x, r->origin_y);
     r->origin_x += shift.x;
     r->origin_y += shift.y;
@@ -392,8 +390,7 @@ void after_fill() {
 
     std::lock_guard<std::mutex> lock(mtx);
     const auto df_view = df_view_now();
-    const bool moved_during_fill =
-        df_view.df_camera != df_camera_before_fill || *window_z != z_before_fill;
+    const bool moved_during_fill = df_view.df_camera != df_camera_before_fill || *window_z != z_before_fill;
     if (moved_during_fill) {
         // Something else moved DF's camera: the border is for another place. Until the next fill
         // the shift is measured from df_camera_before_fill, so jumping there makes it 0.
@@ -558,8 +555,7 @@ struct renderer_hook : df::renderer_2d_base {
         std::lock_guard<std::mutex> lock(mtx); // held while DF draws: plugin_shutdown waits for it
         restore_df_origin(this); // only if update_all did not run since the last map draw
         const int slot = active() ? slot_of(vp) : -1;
-        const auto shift =
-            slot < 0 ? DFHack::Coord2d<int32_t>(0, 0) : shift_now(viewport_zoom_factor);
+        const auto shift = slot < 0 ? DFHack::Coord2d<int32_t>(0, 0) : shift_now(viewport_zoom_factor);
         if (shift.x == 0 && shift.y == 0)
             return INTERPOSE_NEXT(update_full_viewport)(vp);
 
@@ -625,8 +621,7 @@ command_result smooth_scroll_command(color_ostream &out, std::vector<std::string
     } else if (!params.empty()) {
         return CR_WRONG_USAGE;
     }
-    out.print("smooth-scroll is {}: a held key moves the map {} tiles per second\n",
-              is_enabled ? "enabled" : "disabled", speed);
+    out.print("smooth-scroll is {}: a held key moves the map {} tiles per second\n", is_enabled ? "enabled" : "disabled", speed);
     return CR_OK;
 }
 
@@ -637,8 +632,7 @@ DFhackCExport command_result plugin_init(color_ostream &, std::vector<PluginComm
     if (auto add = sdl_function<watch_call>("SDL_AddEventWatch"))
         add(on_sdl_event, nullptr);
     set_clip_rect = sdl_function<decltype(set_clip_rect)>("SDL_RenderSetClipRect");
-    commands.emplace_back("smooth-scroll", "Scroll the map smoothly instead of jumping.",
-                          smooth_scroll_command);
+    commands.emplace_back("smooth-scroll", "Scroll the map smoothly instead of jumping.", smooth_scroll_command);
     return CR_OK;
 }
 

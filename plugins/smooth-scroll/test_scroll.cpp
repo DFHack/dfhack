@@ -42,8 +42,7 @@ struct cameras {
     }
     void frame(float vx, float vy, uint32_t ms) {
         const int32_t px = df_x, py = df_y;
-        const df::coord2d moved = virtual_camera.move(df_camera(), {vx, vy}, ms,
-                                                      df::coord2d(-12, -8), df::coord2d(179, 183));
+        const df::coord2d moved = virtual_camera.move(df_camera(), {vx, vy}, ms, df::coord2d(-12, -8), df::coord2d(179, 183));
         df_x = moved.x;
         df_y = moved.y;
         if (df_x != px || df_y != py)
@@ -54,8 +53,7 @@ struct cameras {
     }
     // As the plugin does, after the tiles that left df_view are copied.
     void fill_tiles_without_graphics(int32_t from_x, int32_t from_y) {
-        const auto tiles =
-            border.tiles_without_graphics(virtual_camera.shift_px(df_camera(), zoom), view());
+        const auto tiles = border.tiles_without_graphics(virtual_camera.shift_px(df_camera(), zoom), view());
         assert(tiles.size() <= size_t(std::abs(df_x - from_x) + std::abs(df_y - from_y)));
         for (const auto &t : tiles)
             border.graphics[t] = number(t.x, t.y);
@@ -91,8 +89,7 @@ struct cameras {
                     mark(px, py);
             }
         view().each_border_tile_in_virtual_view(shift, [&](df::coord2d tile) {
-            mark(shift.x + tile_start_px(zoom, tile.x - df_x),
-                 shift.y + tile_start_px(zoom, tile.y - df_y));
+            mark(shift.x + tile_start_px(zoom, tile.x - df_x), shift.y + tile_start_px(zoom, tile.y - df_y));
             assert(border.graphics.at(tile) == number(tile.x, tile.y));
         });
         for (const auto d : drawn)
@@ -128,8 +125,7 @@ void test_held_key_moves_the_map() {
                 const int32_t end = s.df_x;
                 const float from = s.virtual_x();
                 s.frame(0, 0, 1);
-                assert(near(std::fabs(s.virtual_x() - from),
-                            std::min(std::fabs(v), std::fabs(float(end) - from))));
+                assert(near(std::fabs(s.virtual_x() - from), std::min(std::fabs(v), std::fabs(float(end) - from))));
                 s.frame(0, 0, 1000);
                 assert(s.df_x == end && s.virtual_x() == float(end) && s.df_y == 100);
                 assert(s.tiles_filled == 0); // only a diagonal scroll has them

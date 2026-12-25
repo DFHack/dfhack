@@ -309,17 +309,21 @@ struct virtual_camera {
     // along x that is -12 and 179 for a map of 192 tiles and a df_view of 25.
     df::coord2d move(df::coord2d old_df_camera, DFHack::Coord2d<float> velocity,
                      uint32_t elapsed_ms, df::coord2d min_df_camera, df::coord2d max_df_camera) {
-        // speed stays as it is without a held key, so the virtual camera catches up at the same speed.
+        // How far the virtual camera may go in this frame. Without a held key, speed is still that of
+        // the last scroll, so that it catches up at the same speed.
         if (velocity.x != 0)
             speed.x = std::fabs(velocity.x);
         if (velocity.y != 0)
             speed.y = std::fabs(velocity.y);
         const DFHack::Coord2d<float> step = speed * float(elapsed_ms);
+
+        // First DF's camera goes ahead, if a key is held.
         const df::coord2d new_df_camera(
             tile_ahead(pos.x, velocity.x, step.x, old_df_camera.x, min_df_camera.x, max_df_camera.x),
             tile_ahead(pos.y, velocity.y, step.y, old_df_camera.y, min_df_camera.y, max_df_camera.y));
-        pos = {std::clamp(float(new_df_camera.x), pos.x - step.x, pos.x + step.x),
-               std::clamp(float(new_df_camera.y), pos.y - step.y, pos.y + step.y)};
+
+        // Then the virtual camera moves towards it, with or without a held key.
+        pos = {move_towards(pos.x, new_df_camera.x, step.x), move_towards(pos.y, new_df_camera.y, step.y)};
         return new_df_camera;
     }
 
@@ -333,6 +337,10 @@ struct virtual_camera {
         // A script may have put DF's camera past its limits; jumping back would leave a gap.
         return std::clamp(int32_t(ahead), std::min(min_df_camera, old_df_camera), std::max(max_df_camera, old_df_camera));
     }
+
+    // Goes along x or y towards a place, by at most step. For example, from 10.5 towards 11 with a
+    // step of 0.25 gives 10.75.
+    static float move_towards(float from, float to, float step) { return std::clamp(to, from - step, from + step); }
 
     // Puts the virtual camera at this place, without scrolling there.
     void jump_to(df::coord2d df_camera) { pos = {float(df_camera.x), float(df_camera.y)}; }

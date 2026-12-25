@@ -305,8 +305,10 @@ struct virtual_camera {
     //   up     11          10.75
     //   up     11          11
     // velocity is how fast the held keys scroll, in tiles per ms: below 0 for left or up, and 0
-    // along an axis without a held key. min_df_camera and max_df_camera are DF's limits for its
-    // camera.
+    // along an axis without a held key.
+    // min_df_camera and max_df_camera are the lowest and highest places on the map that DF lets its
+    // camera be. The first or last tile of the map is then in the middle of df_view. For example,
+    // along x that is -12 and 179 for a map of 192 tiles and a df_view of 25.
     df::coord2d move(df::coord2d old_df_camera, DFHack::Coord2d<float> velocity,
                      uint32_t elapsed_ms, df::coord2d min_df_camera, df::coord2d max_df_camera) {
         if (velocity.x != 0)
@@ -328,15 +330,14 @@ struct virtual_camera {
     // virtual camera, once that has moved by step. Without one, DF's camera stays where it is.
     static int32_t tile_ahead(float virtual_camera, float velocity, float step,
                               int32_t old_df_camera, int32_t min_df_camera, int32_t max_df_camera) {
-        // DF's camera stops at its limit. If the virtual camera is already past that, DF's camera
-        // stops at the next whole tile instead.
-        if (velocity > 0)
-            return int32_t(std::min(std::ceil(virtual_camera + step),
-                                    std::max(float(max_df_camera), std::ceil(virtual_camera))));
-        if (velocity < 0)
-            return int32_t(std::max(std::floor(virtual_camera - step),
-                                    std::min(float(min_df_camera), std::floor(virtual_camera))));
-        return old_df_camera;
+        if (velocity == 0)
+            return old_df_camera;
+        const float ahead = velocity > 0 ? std::ceil(virtual_camera + step)
+                                         : std::floor(virtual_camera - step);
+        // A script can put DF's camera past its limits. It then goes no further, but does not jump
+        // back to the limit either.
+        return std::clamp(int32_t(ahead), std::min(min_df_camera, old_df_camera),
+                          std::max(max_df_camera, old_df_camera));
     }
 
     // Puts the virtual camera at this place, without scrolling there.

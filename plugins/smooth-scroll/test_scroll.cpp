@@ -164,18 +164,18 @@ void test_map_edge() {
     assert(s.df_x == 185 && s.virtual_x() == 185);
     s.frame(-0.025f, 0, 20);
     assert(s.df_x == 184 && near(s.virtual_x(), 184.5f));
-    s.frame(0.025f, 0, 10); // turning back there does not make it jump
-    assert(near(s.virtual_x(), 184.75f));
+    s.frame(0.025f, 0, 10); // turning back there goes no further out, and does not jump
+    assert(s.df_x == 184 && near(s.virtual_x(), 184.25f));
     s.frame(0.025f, 0, 20); // and it stops on a whole tile
-    assert(s.df_x == 185 && s.virtual_x() == 185);
+    assert(s.df_x == 184 && s.virtual_x() == 184);
     s.jump_to(-20, 100);
     s.frame(-0.025f, 0, 20);
     assert(s.df_x == -20 && s.virtual_x() == -20);
     s.frame(0.025f, 0, 20);
     s.frame(-0.025f, 0, 10);
-    assert(near(s.virtual_x(), -19.75f));
+    assert(s.df_x == -19 && near(s.virtual_x(), -19.25f));
     s.frame(-0.025f, 0, 20);
-    assert(s.df_x == -20 && s.virtual_x() == -20);
+    assert(s.df_x == -19 && s.virtual_x() == -19);
 }
 
 // The virtual camera also moves many tiles in one frame: 40 at 400 tiles per second and 100 ms.

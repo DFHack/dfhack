@@ -290,11 +290,13 @@ void before_fill() {
             tiles_per_ms * float(held.speed_factor(smooth_scroll::up, smooth_scroll::down))};
     }
     const bool scrolled = velocity.x != 0 || velocity.y != 0;
-    // DF's own limits for its camera: half a df_view past the edge of the map.
-    const int32_t half_x = main->dim_x / 2, half_y = main->dim_y / 2;
+    // DF keeps the tile in the middle of df_view on the map. Its camera is the top left tile of
+    // df_view, so its limits are the first and last tile of the map, minus the way to the middle.
+    const df::coord2d to_middle(main->dim_x / 2, main->dim_y / 2);
+    const df::coord2d first_tile(0, 0);
+    const df::coord2d last_tile(world->map.x_count - 1, world->map.y_count - 1);
     const df::coord2d new_df_camera = virtual_camera.move(
-        old_df_camera, velocity, ms, df::coord2d(-half_x, -half_y),
-        df::coord2d(world->map.x_count - half_x - 1, world->map.y_count - half_y - 1));
+        old_df_camera, velocity, ms, first_tile - to_middle, last_tile - to_middle);
     if (scrolled) {
         *window_x = new_df_camera.x;
         *window_y = new_df_camera.y;

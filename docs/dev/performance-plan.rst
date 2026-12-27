@@ -98,11 +98,11 @@ Measurement
 Cheap knobs
 -----------
 
-5. Raise the interrupt-hook interval. ``interrupt_init`` arms
-   ``LUA_MASKCOUNT, 256`` unconditionally (``LuaTools.cpp:508``) —
-   ``luaG_traceexec`` shows 82 samples. Raising the count trades
-   runaway-script interrupt latency for less hook dispatch. Tune and
-   verify interrupt still fires acceptably.
+5. ~~Raise the interrupt-hook interval. ``interrupt_init`` arms~~
+   ~~``LUA_MASKCOUNT, 256`` unconditionally (``LuaTools.cpp:508``) —~~
+   ~~``luaG_traceexec`` shows 82 samples. Raising the count trades~~
+   ~~runaway-script interrupt latency for less hook dispatch. Tune and~~
+   ~~verify interrupt still fires acceptably.~~ PR #5989 by ab9rf.
 6. GC tuning on the core state (``lua_gc`` pause/stepmul) — never
    configured today; only ``scripts/dwarf-op.lua`` calls
    ``collectgarbage``. One-line experiments; watch memory growth.
@@ -127,7 +127,7 @@ Structural: Lua heap layout
      interned strings, metatables, fieldtables, module tables) —
      init order approximates tick access order; GC's ``allgc`` walk
      becomes quasi-sequential. Phase flag can live in
-     ``lua_extra_state`` (already used by ``dfhack_llimits.h``).
+     ``dfhack_lua_extra_state`` (already used by ``dfhack_llimits.h``).
    - Separate churn region for post-init garbage.
    - Only 3 state-creation sites: ``Core.cpp:1394``,
      ``LuaTools.cpp:1793``, ``LuaTools.test.cpp``.

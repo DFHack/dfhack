@@ -47,9 +47,7 @@ typedef pthread_mutex_t mutex_t;
 // (the root of a Lua execution context is a struct LX and a struct global_State inside a struct LG.)
 // the size of this struct dfhack_lua_extra_state should be a multiple of 8 bytes.
 typedef struct dfhack_lua_extra_state {
-    unsigned long long topguard;
-    mutex_t* mutex;  // shared between all lua_States that descend from a particular global_State.
-    unsigned long long bottomguard;
+    mutex_t* mutex;  // shared between all lua_States that descend from the same global_State.
 } dfhack_lua_extra_state;
 
 #define luai_mutex(L) ((dfhack_lua_extra_state*)lua_getextraspace(L))->mutex

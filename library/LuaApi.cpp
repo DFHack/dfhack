@@ -116,9 +116,6 @@ distribution.
 #include <lualib.h>
 #include <lauxlib.h>
 
-#define SOL_ALL_SAFETIES_ON 1
-//#include <sol/sol.hpp>
-
 #include <cstring>
 #include <map>
 #include <numeric>
@@ -4824,84 +4821,4 @@ void OpenDFHackApi(lua_State *state)
     OpenModule(state, "kitchen", dfhack_kitchen_module);
     OpenModule(state, "console", dfhack_console_module);
     OpenModule(state, "internal", dfhack_internal_module, dfhack_internal_funcs);
-
-    //Core::printerr("\n {} opening state_view.\n\n", __FUNCSIG__);
-
-    //// set up variable "lua" with a sol view in to the given lua_State.
-    //// this variable gives direct access to the global table, as well as
-    //// access via `.registry()` to the Lua C Registry.
-    //sol::state_view lua(state);
-    //Core::printerr("\n {} opened state_view.\n\n", __FUNCSIG__);
-
-    ////auto cuboid_addPos_coord = +[](cuboid& c, df::coord pos) -> bool { return c.addPos(pos); };
-    ////auto cuboid_addPos_cxyz = +[](cuboid& c, int16_t x, int16_t y, int16_t z) -> bool { return c.addPos(x, y, z); };
-
-    //// `new_usertype` creates a new table `cuboid` under the global table (because `lua.`),
-    //// and sets up a metatable that will hook into the `cuboid` C++ class.
-    //// this is assigned to a new C++ variable `cuboid_type` that is also associated with the `cuboid` class.
-    ////
-    //// there is also a lot of magic that maps Lua comparison operators to C++ comparison operators,
-    //// maps `pairs()` to '.begin()` `.end()` iterators, maps `#` to `.size()`,
-    //// maps `tostring()` to the `<<` operator,
-    ////
-    //Core::printerr("\n {} configuring cuboid.\n\n", __FUNCSIG__);
-    //sol::usertype<cuboid> cuboid_type = lua.new_usertype<cuboid>("cuboid",
-    //    //
-    //    // this second parameter associates the C++ class constructors with this Lua table.
-    //    // if it is left out, the default constructor `cuboid::cuboid()` is silently associated with the table.
-    //    // also, the default destructor (if any) is silently associated with the table.
-    //    //
-    //    sol::constructors<  // for automagic, this must be the second parameter.
-    //        cuboid(),
-    //        cuboid(int16_t, int16_t, int16_t, int16_t, int16_t, int16_t),
-    //        cuboid(const df::coord &, const df::coord &),
-    //        cuboid(int16_t, int16_t, int16_t),
-    //        cuboid(const df::coord &),
-    //        cuboid(const df::map_block *)
-    //    >(),
-    //    //
-    //    // pairs of Lua field name, C++ field name.  if these are not exported, the fields are not visible.
-    //    //
-    //    "x_min",        &cuboid::x_min,
-    //    "x_max",        &cuboid::x_max,
-    //    "y_min",        &cuboid::y_min,
-    //    "y_max",        &cuboid::y_max,
-    //    //
-    //    // pairs of Lua methodname, C++ method call(s).
-    //    // these are grouped together for clarity; they do not have to be after the fields.
-    //    // note that overloading is supported but requires more intimate knowledge of the class.
-    //    //
-    //    "isValid",      &cuboid::isValid,
-    //    "clamp",        &cuboid::clamp,
-    //    "clampNew",     &cuboid::clampNew,
-    //    "addPos",       sol::overload(
-    //        static_cast<bool (cuboid:: *)(int16_t, int16_t, int16_t)>   (&cuboid::addPos),
-    //        static_cast<bool (cuboid:: *)(const df::coord &)>           (&cuboid::addPos)  ),
-    //    "clampMap",     sol::overload(
-    //        &cuboid::clampMap
-    //        //
-    //        // lambdas are allowed; the first parameter must be the `this`.
-    //        // this lambda deals with clampMap's default parameter 'block = false'.
-    //        // if this is NOT done, the "method call" requires both parameters.  TODO verify.
-    //        ,
-    //        [](cuboid& self) -> cuboid& { self = self.clampMap(false); return self; }
-    //    )
-
-    //);
-    //Core::printerr("\n {} configuring cuboid (part 2).\n\n", __FUNCSIG__);
-    //// another way to add fields and methods.
-    //cuboid_type["z_min"] = &cuboid::z_min;
-    //cuboid_type["z_max"] = &cuboid::z_max;
-    //cuboid_type["clear"] = &cuboid::clear;
-    //cuboid_type["containsPos"] = sol::overload(
-    //    static_cast<bool (cuboid:: *)(int16_t x, int16_t y, int16_t z) const>   (&cuboid::containsPos),
-    //    static_cast<bool (cuboid:: *)(const df::coord &pos) const>              (&cuboid::containsPos)  );
-    //cuboid_type["forCoord"] = sol::overload(
-    //    &cuboid::forCoord
-    //);
-    //cuboid_type["forBlock"] = sol::overload(
-    //    &cuboid::forBlock
-    //);
-    //Core::printerr("\n {} configured cuboid.\n\n", __FUNCSIG__);
-
 }

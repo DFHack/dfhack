@@ -1051,6 +1051,7 @@ Core::Core() :
     top_viewscreen = nullptr;
 
     color_ostream::log_errors_to_stderr = true;
+    State = nullptr;
 };
 
 void Core::fatal (std::string output, const char * title)
@@ -1396,8 +1397,8 @@ bool Core::InitSimulationThread()
 
     // initialize common lua context
     // Calls InitCoreContext after checking IsCoreContext
-    State = luaL_newstate();
-    State = Lua::Open(con, State);
+    State = luaL_newstate();        // FIXME: because of the way IsCoreContext is implemented,
+    State = Lua::Open(con, State);  // the Core's lua_State must exist *before* Open is called.
     if (!State)
     {
         fatal("Lua failed to initialize");

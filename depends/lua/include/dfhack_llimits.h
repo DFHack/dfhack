@@ -42,31 +42,50 @@ typedef CRITICAL_SECTION mutex_t;
 typedef pthread_mutex_t mutex_t;
 #endif
 
-struct lua_extra_state {
-    mutex_t* mutex;
-};
+// this structure is copied into memory just before every lua_State.  it is reached by a negative memory offset from the lua_State.
+// a lua_State is everything needed by a thread.  it, and extraspace aka dfhack_lua_extra_state live in a struct LX.
+// (the root of a Lua execution context is a struct LX and a struct global_State inside a struct LG.)
+// the size of this struct dfhack_lua_extra_state should be a multiple of 8 bytes.
+typedef struct dfhack_lua_extra_state {
+    unsigned long long topguard;
+    mutex_t* mutex;  // shared between all lua_States that descend from a particular global_State.
+    unsigned long long bottomguard;
+} dfhack_lua_extra_state;
 
-#define luai_mutex(L) ((lua_extra_state*)lua_getextraspace(L))->mutex
+#define luai_mutex(L) ((dfhack_lua_extra_state*)lua_getextraspace(L))->mutex
 
 #ifdef _MSC_VER
-#define luai_userstateopen(L) luai_mutex(L) = (mutex_t*)malloc(sizeof(mutex_t)); InitializeCriticalSection(luai_mutex(L))
-#define luai_userstateclose(L) lua_unlock(L); DeleteCriticalSection(luai_mutex(L)); free(luai_mutex(L))
-#define lua_lock(L) EnterCriticalSection(luai_mutex(L))
-#define lua_unlock(L) LeaveCriticalSection(luai_mutex(L))
+//#define luai_userstateopen(L) luai_mutex(L) = (mutex_t*)malloc(sizeof(mutex_t)); InitializeCriticalSection(luai_mutex(L))
+//#define luai_userstateclose(L) lua_unlock(L); DeleteCriticalSection(luai_mutex(L)); free(luai_mutex(L))
+#define dfhack_userstateisok(L) do { \
+    assert(((dfhack_lua_extra_state*)lua_getextraspace(L))->topguard == (0x6472617547706F54ULL)); \
+    assert(((dfhack_lua_extra_state*)lua_getextraspace(L))->bottomguard == (0x6472617547746F42ULL)); } while (0);
+#define luai_userstateopen(/*lua_State with a full LG structure new_context*/ L) do { \
+    assert(sizeof(dfhack_lua_extra_state) % 8 == 0); \
+    ((dfhack_lua_extra_state*)lua_getextraspace(L))->topguard =  (0x6472617547706F54ULL); \
+    ((dfhack_lua_extra_state*)lua_getextraspace(L))->bottomguard = ( 0x6472617547746F42ULL); \
+    luai_mutex(L) = (mutex_t*)malloc(sizeof(mutex_t)); InitializeCriticalSection(luai_mutex(L)); \
+    dfhack_userstateisok(L); } while (0);
+#define luai_userstateclose(/*lua_State with a full LG structure new_context*/ L) do { \
+    dfhack_userstateisok(L); lua_unlock(L); DeleteCriticalSection(luai_mutex(L)); free(luai_mutex(L)); } while (0);
+#define lua_lock(L)             do { dfhack_userstateisok(L); EnterCriticalSection(luai_mutex(L)); } while (0);
+#define lua_unlock(L)           do { dfhack_userstateisok(L); LeaveCriticalSection(luai_mutex(L)); } while (0);
+#define luai_userstatethread(/*lua_State current_thread*/ L, /*lua_State with a LX structure new_thread*/ L1) do { } while (0);
+#define luai_userstatefree(/*lua_State current_thread*/ L, /*lua_State with a LX structure new_thread*/ L1) do { } while (0);
 #else
 #define luai_userstateopen(L) do { \
-      luai_mutex(L) = (mutex_t*)malloc(sizeof(mutex_t)); \
-      pthread_mutexattr_t attr; \
-      pthread_mutexattr_init(&attr); \
-      pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE); \
-      pthread_mutex_init(luai_mutex(L), &attr); \
-      pthread_mutexattr_destroy(&attr); \
-   } while (0)
+        luai_mutex(L) = (mutex_t*)malloc(sizeof(mutex_t)); \
+        pthread_mutexattr_t attr; \
+        pthread_mutexattr_init(&attr); \
+        pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE); \
+        pthread_mutex_init(luai_mutex(L), &attr); \
+        pthread_mutexattr_destroy(&attr); \
+    } while (0)
 #define luai_userstateclose(L) do { \
-      lua_unlock(L); \
-      pthread_mutex_destroy(luai_mutex(L)); \
-      free(luai_mutex(L)); \
-   } while (0)
+        lua_unlock(L); \
+        pthread_mutex_destroy(luai_mutex(L)); \
+        free(luai_mutex(L)); \
+    } while (0)
 #define lua_lock(L) pthread_mutex_lock(luai_mutex(L))
 #define lua_unlock(L) pthread_mutex_unlock(luai_mutex(L))
 #endif

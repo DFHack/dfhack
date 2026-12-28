@@ -53,3 +53,14 @@ function test.values_flag()
     expect.true_(parse({'-v'}).value)
     expect.true_(parse({'--values'}).value)
 end
+
+local function tree_total(sections)
+    local output = dfhack.run_command_silent('prospect', 'all', '-s', sections)
+    return tonumber(output:match('Wood in trees:.->>> TOTAL = (%d+)'))
+end
+
+function test.trees_are_counted_without_shrubs()
+    local total = tree_total('shrubs,trees')
+    expect.lt(0, total) -- the test fort has trees, and this fails if the output stops parsing
+    expect.eq(total, tree_total('trees'))
+end

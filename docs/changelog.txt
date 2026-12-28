@@ -65,7 +65,7 @@ Template for new versions:
 - `prospector`: ``prospect -s trees`` now lists the wood in trees instead of a total of 0 when shrubs are not also shown (issue #5347)
 - `edgescroll`: the map now stops at the same places as when it is scrolled with the keyboard, also without graphics
 - `buildingplan`: no longer tries to save its quick filters on loading an arena
-- Core: JSON written from Lua (``dfhack.persistent.saveWorldData``/``saveSiteData``, ``json.encode``, config files) now always writes number values with ``.`` as the decimal point; with a system locale such as Ukrainian or German, numbers like ``0.5`` were written as ``0,5``, so saved data could no longer be read, or read back wrong in a list
+- Core: JSON written from Lua (``dfhack.persistent.saveWorldData``/``saveSiteData``, ``json.encode``, config files) now always writes numbers with ``.`` as the decimal point; with a system locale such as Ukrainian or German, numbers like ``0.5`` were written as ``0,5``, so saved data could no longer be read, or read back wrong in a list (issue #6081)
 - ``dfhack.items.getOuterContainerRef`` and ``dfhack.units.getOuterContainerRef``: the ``type`` field is now the ``df.specific_ref_type`` value instead of ``true``
 
 ## Misc Improvements

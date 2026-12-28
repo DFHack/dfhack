@@ -505,7 +505,7 @@ BUILDINGPLAN_FILTERS_KEY = "buildingplan/quick-filters"
 
 -- old saves may use numbers as keys, which we convert to string keys on load
 dfhack.onStateChange[BUILDINGPLAN_FILTERS_KEY] = function(sc)
-    if sc ~= SC_MAP_LOADED or df.global.gamemode ~= df.game_mode.DWARF then
+    if sc ~= SC_MAP_LOADED or not dfhack.world.isFortressMode() then
         return
     end
     local saved_filters = dfhack.persistent.getSiteData(BUILDINGPLAN_FILTERS_KEY, {})

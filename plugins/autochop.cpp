@@ -75,6 +75,11 @@ enum BurrowConfigValues {
     BURROW_CONFIG_PROTECT_COOKABLE = 5,
 };
 
+static void index_burrow_configs() {
+    watched_burrows_indices.clear();
+    for (size_t idx = 0; idx < watched_burrows.size(); ++idx)
+        watched_burrows_indices.emplace(watched_burrows[idx].get_int(BURROW_CONFIG_ID), idx);
+}
 static PersistentDataItem & ensure_burrow_config(color_ostream &out, int id) {
     if (watched_burrows_indices.count(id))
         return watched_burrows[watched_burrows_indices[id]];
@@ -92,7 +97,7 @@ static void remove_burrow_config(color_ostream &out, int id) {
     size_t idx = watched_burrows_indices[id];
     World::DeletePersistentData(watched_burrows[idx]);
     watched_burrows.erase(watched_burrows.begin()+idx);
-    watched_burrows_indices.erase(id);
+    index_burrow_configs(); // the erase shifted every later config down by one
 }
 static void validate_burrow_configs(color_ostream &out) {
     for (int32_t idx = watched_burrows.size()-1; idx >=0; --idx) {
@@ -168,12 +173,7 @@ DFhackCExport command_result plugin_load_site_data (color_ostream &out) {
     DEBUG(control,out).print("loading persisted enabled state: {}\n",
                             is_enabled ? "true" : "false");
     World::GetPersistentSiteData(&watched_burrows, BURROW_CONFIG_KEY_PREFIX, true);
-    watched_burrows_indices.clear();
-    const size_t num_watched_burrows = watched_burrows.size();
-    for (size_t idx = 0; idx < num_watched_burrows; ++idx) {
-        auto &c = watched_burrows[idx];
-        watched_burrows_indices.emplace(c.get_int(BURROW_CONFIG_ID), idx);
-    }
+    index_burrow_configs();
     validate_burrow_configs(out);
 
     return CR_OK;

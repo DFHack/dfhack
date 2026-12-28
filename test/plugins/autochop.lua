@@ -92,6 +92,20 @@ function test.protect_sets_each_listed_type()
     end)
 end
 
+function test.clearing_one_burrow_leaves_the_others_alone()
+    with_burrow(function(b1) with_burrow(function(b2) with_burrow(function(b3)
+        expect.true_(autochop.parse_commandline('chop', ('%d,%d,%d'):format(b1.id, b2.id, b3.id)))
+        expect.true_(autochop.parse_commandline('nochop', tostring(b1.id)))
+        expect.true_(autochop.parse_commandline('clearcut', tostring(b2.id)))
+        local c2, c3 = autochop.autochop_getBurrowConfig(b2.id), autochop.autochop_getBurrowConfig(b3.id)
+        expect.eq(b2.id, c2.id)
+        expect.eq(1, c2.clearcut)
+        expect.eq(b3.id, c3.id)
+        expect.eq(1, c3.chop)
+        expect.eq(0, c3.clearcut)
+    end) end) end)
+end
+
 function test.burrow_command_requires_a_burrow()
     expect.error_match('no target burrows',
         function() autochop.parse_commandline('chop') end)

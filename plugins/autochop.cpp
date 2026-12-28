@@ -75,6 +75,11 @@ enum BurrowConfigValues {
     BURROW_CONFIG_PROTECT_COOKABLE = 5,
 };
 
+static void index_burrow_configs() {
+    watched_burrows_indices.clear();
+    for (size_t idx = 0; idx < watched_burrows.size(); ++idx)
+        watched_burrows_indices.emplace(watched_burrows[idx].get_int(BURROW_CONFIG_ID), idx);
+}
 static PersistentDataItem & ensure_burrow_config(color_ostream &out, int id) {
     if (watched_burrows_indices.count(id))
         return watched_burrows[watched_burrows_indices[id]];
@@ -92,7 +97,7 @@ static void remove_burrow_config(color_ostream &out, int id) {
     size_t idx = watched_burrows_indices[id];
     World::DeletePersistentData(watched_burrows[idx]);
     watched_burrows.erase(watched_burrows.begin()+idx);
-    watched_burrows_indices.erase(id);
+    index_burrow_configs(); // the erase shifted every later config down by one
 }
 static void validate_burrow_configs(color_ostream &out) {
     for (int32_t idx = watched_burrows.size()-1; idx >=0; --idx) {
@@ -168,12 +173,30 @@ DFhackCExport command_result plugin_load_site_data (color_ostream &out) {
     DEBUG(control,out).print("loading persisted enabled state: {}\n",
                             is_enabled ? "true" : "false");
     World::GetPersistentSiteData(&watched_burrows, BURROW_CONFIG_KEY_PREFIX, true);
-    watched_burrows_indices.clear();
-    const size_t num_watched_burrows = watched_burrows.size();
-    for (size_t idx = 0; idx < num_watched_burrows; ++idx) {
-        auto &c = watched_burrows[idx];
-        watched_burrows_indices.emplace(c.get_int(BURROW_CONFIG_ID), idx);
+    // an older autochop could write one burrow's config into another burrow's record; keep
+    // the config it showed for each burrow (the first by key) and file it under its own key
+    map<int, vector<int>> shown;
+    bool damaged = false;
+    for (auto &c : watched_burrows) {
+        int id = c.get_int(BURROW_CONFIG_ID);
+        damaged |= c.key() != BURROW_CONFIG_KEY_PREFIX + int_to_string(id);
+        if (!shown.count(id)) {
+            auto &ints = shown[id];
+            for (size_t i = 0; i < PersistentDataItem::NumInts; ++i)
+                ints.push_back(c.get_int(i));
+        }
     }
+    if (damaged) {
+        for (auto &c : watched_burrows)
+            World::DeletePersistentData(c);
+        for (auto &[id, ints] : shown) {
+            auto c = World::AddPersistentSiteData(BURROW_CONFIG_KEY_PREFIX + int_to_string(id));
+            for (size_t i = 0; i < ints.size(); ++i)
+                c.set_int(i, ints[i]);
+        }
+        World::GetPersistentSiteData(&watched_burrows, BURROW_CONFIG_KEY_PREFIX, true);
+    }
+    index_burrow_configs();
     validate_burrow_configs(out);
 
     return CR_OK;

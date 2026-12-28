@@ -59,6 +59,7 @@ Template for new versions:
 ## New Features
 
 ## Fixes
+- `edgescroll`: the map now stops at the same places as when it is scrolled with the keyboard, also without graphics
 
 ## Misc Improvements
 

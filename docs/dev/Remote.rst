@@ -77,6 +77,8 @@ from other (non-C++) languages, including:
 - `dfhack-remote <https://github.com/alexchandel/dfhack-remote>`__ for JavaScript
 - `dfhack-client-qt <https://github.com/cvuchener/dfhack-client-qt>`_ for C++ with Qt
 - `dfhack-client-python <https://github.com/McArcady/dfhack-client-python>`_ for Python (adapted from :forums:`"Blendwarf" <178089>`)
+- `dfhack-remote-python <https://github.com/ECHO-304/dfhack-remote-python>`_ for Python 3.12+
+  (typed synchronous and asynchronous clients, available on PyPI)
 - `dfhack-client-java <https://github.com/McArcady/dfhack-client-java>`_ for Java
 - `dfhack-remote <https://docs.rs/dfhack-remote/latest/dfhack_remote/index.html>`__ for Rust
 

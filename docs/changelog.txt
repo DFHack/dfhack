@@ -59,6 +59,7 @@ Template for new versions:
 ## New Features
 
 ## Fixes
+- Core: the ``RunLua`` remote call now accepts modules named ``*.rpc`` and ``*-rpc``, as its error message says, and no longer accepts other three-letter endings such as ``*.foo`` (issue #6089)
 
 ## Misc Improvements
 

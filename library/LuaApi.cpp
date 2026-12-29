@@ -4664,6 +4664,17 @@ static int internal_setSuppressDuplicateKeyboardEvents(lua_State *L) {
     return 0;
 }
 
+static int internal_getBlockMultithreading(lua_State *L) {
+    Lua::Push(L, Core::getInstance().getBlockMultithreading());
+    return 1;
+}
+
+static int internal_setBlockMultithreading(lua_State *L) {
+    bool value = lua_toboolean(L, 1);
+    Core::getInstance().setBlockMultithreading(value);
+    return 0;
+}
+
 static int internal_setMortalMode(lua_State *L) {
     bool value = lua_toboolean(L, 1);
     Core::getInstance().setMortalMode(value);
@@ -4783,6 +4794,8 @@ static const luaL_Reg dfhack_internal_funcs[] = {
     { "getSuppressDuplicateKeyboardEvents", internal_getSuppressDuplicateKeyboardEvents },
     { "setSuppressDuplicateKeyboardEvents", internal_setSuppressDuplicateKeyboardEvents },
     { "setMortalMode", internal_setMortalMode },
+    { "getBlockMultithreading", internal_getBlockMultithreading },
+    { "setBlockMultithreading", internal_setBlockMultithreading },
     { "setArmokTools", internal_setArmokTools },
     { "getPerfCounters", internal_getPerfCounters },
     { "getPreferredNumberFormat", internal_getPreferredNumberFormat },

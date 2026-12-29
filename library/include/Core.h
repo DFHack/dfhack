@@ -190,6 +190,11 @@ namespace DFHack
         /// (e.g. the save/load viewscreens, which clear the bit each frame).
         void setMaxfpsOverride(bool value);
         bool getMaxfpsOverride();
+        /// When set, d_init.feature.flags.MULTITHREADING is forced off after
+        /// every game mainloop() call (see onUpdate), so if the player turns it
+        /// on in DF, it stays on for at most the rest of that frame.
+        void setBlockMultithreading(bool value);
+        bool getBlockMultithreading();
         void setArmokTools(const std::vector<std::string> &tool_names);
         bool isArmokTool(const std::string& name);
 
@@ -334,6 +339,7 @@ namespace DFHack
         bool suppress_duplicate_keyboard_events;
         std::atomic<bool> mortal_mode;
         std::atomic<bool> maxfps_override{false};
+        std::atomic<bool> block_multithreading{false};
         std::unordered_set<std::string> armok_tools;
         std::mutex armok_mutex;
 

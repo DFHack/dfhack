@@ -72,3 +72,24 @@ function test.script_file_bom()
             end
         end)
 end
+
+function test.block_multithreading()
+    local flags = df.global.d_init.feature.flags
+    local old_block, old_bit = dfhack.internal.getBlockMultithreading(), flags.MULTITHREADING
+    dfhack.with_finalize(function()
+        dfhack.internal.setBlockMultithreading(old_block)
+        flags.MULTITHREADING = old_bit
+    end, function()
+        -- Lua timers run before the clear in Core::onUpdate, so wait 2 frames
+        dfhack.internal.setBlockMultithreading(true)
+        expect.true_(dfhack.internal.getBlockMultithreading())
+        flags.MULTITHREADING = true
+        delay(2)
+        expect.false_(flags.MULTITHREADING)
+        dfhack.internal.setBlockMultithreading(false)
+        expect.false_(dfhack.internal.getBlockMultithreading())
+        flags.MULTITHREADING = true
+        delay(2)
+        expect.true_(flags.MULTITHREADING)
+    end)
+end

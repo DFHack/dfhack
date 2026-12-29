@@ -14,15 +14,6 @@
 // !! BEGIN DFHack modifications: compatibility
 #define LUA_COMPAT_APIINTCASTS
 #define LUA_COMPAT_IPAIRS
-
-// Patch for old glibc versions
-#if !defined(LLONG_MAX) && defined(__LONG_LONG_MAX__)
-#define LLONG_MAX __LONG_LONG_MAX__
-#endif
-
-#if !defined(LLONG_MIN) && defined(__LONG_LONG_MAX__)
-#define LLONG_MIN (-__LONG_LONG_MAX__ - 1LL)
-#endif
 // !! END DFHack modifications: compatibility
 
 /*
@@ -750,7 +741,7 @@
 ** a Lua state with very fast access.
 ** CHANGE it if you need a different size.
 */
-#define LUA_EXTRASPACE		(sizeof(void *))
+#define LUA_EXTRASPACE		(sizeof(dfhack_lua_extra_state))
 
 
 /*

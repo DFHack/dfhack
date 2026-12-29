@@ -31,6 +31,7 @@
 #include "Crashlog.h"
 #include "DFHackVersion.h"
 
+#include "dfhack_llimits.h"  // for luai_mutex()
 #include "lua.h"
 #include "lauxlib.h"
 #include "lstate.h"
@@ -142,8 +143,7 @@ void write_lua_traceback(HANDLE log, lua_State *L)
     if (!L)
         return;
 
-    // Mirror of struct lua_extra_state in depends/lua/include/dfhack_llimits.h:
-    // the first extraspace slot holds a pointer to the state's recursive
+    // luai_mutex() returns a pointer to the state's recursive
     // critical section. If the faulting thread holds it already (e.g. the
     // crash is inside a Lua call on this thread), TryEnterCriticalSection
     // recurses and succeeds. If another thread is inside the VM, we note it
@@ -153,7 +153,7 @@ void write_lua_traceback(HANDLE log, lua_State *L)
     CRITICAL_SECTION *cs = nullptr;
     __try
     {
-        cs = *reinterpret_cast<CRITICAL_SECTION**>(lua_getextraspace(L));
+        cs = luai_mutex(L);
         if (cs)
             locked = TryEnterCriticalSection(cs);
     }

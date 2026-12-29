@@ -42,11 +42,15 @@ typedef CRITICAL_SECTION mutex_t;
 typedef pthread_mutex_t mutex_t;
 #endif
 
-struct lua_extra_state {
-    mutex_t* mutex;
-};
+// this structure is copied into memory just before every lua_State.  it is reached by a negative memory offset from the lua_State.
+// a lua_State is everything needed by a thread.  it, and extraspace aka dfhack_lua_extra_state live in a struct LX.
+// (the root of a Lua execution context is a struct LX and a struct global_State inside a struct LG.)
+// the size of this struct dfhack_lua_extra_state should be a multiple of 8 bytes.
+typedef struct dfhack_lua_extra_state {
+    mutex_t* mutex;  // shared between all lua_States that descend from the same global_State.
+} dfhack_lua_extra_state;
 
-#define luai_mutex(L) ((lua_extra_state*)lua_getextraspace(L))->mutex
+#define luai_mutex(L) ((dfhack_lua_extra_state*)lua_getextraspace(L))->mutex
 
 #ifdef _MSC_VER
 #define luai_userstateopen(L) luai_mutex(L) = (mutex_t*)malloc(sizeof(mutex_t)); InitializeCriticalSection(luai_mutex(L))

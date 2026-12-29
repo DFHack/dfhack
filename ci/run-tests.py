@@ -80,7 +80,6 @@ os.makedirs(init_path, exist_ok=True)
 test_init_file = os.path.join(init_path, 'dfhackzzz_test.init')  # Core sorts these alphabetically
 with open(test_init_file, 'w') as f:
     f.write('''
-    devel/dump-rpc dfhack-rpc.txt
     test --resume -- lua scr.breakdown_level=df.interface_breakdown_types.%s
     ''' % ('NONE' if args.no_quit else 'QUIT'))
 
@@ -116,7 +115,8 @@ try:
             os.environ['DFHACK_HEADLESS'] = '1'
             os.environ['DFHACK_DISABLE_CONSOLE'] = '1'
 
-        process = subprocess.Popen([dfhack],
+        # on the command line, so the tests also cover +commands given there
+        process = subprocess.Popen([dfhack, '+devel/dump-rpc', 'dfhack-rpc.txt'],
             stdin=subprocess.PIPE if args.headless else sys.stdin,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE)

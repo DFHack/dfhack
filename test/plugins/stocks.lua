@@ -85,3 +85,45 @@ function test.closed_stocks_ignores_overlay_keys()
     send_key('CUSTOM_CTRL_E')
     expect.eq(n, expanded_count())
 end
+
+-- -------------------
+-- stocks screen helpers
+--
+
+local plugin_stocks = require('plugins.stocks')
+
+function test.find_depot_returns_usable_depot_or_nil()
+    local depot = plugin_stocks.find_depot()
+    if not depot then return end
+    expect.true_(df.building_tradedepotst:is_instance(depot))
+    expect.true_(depot:getBuildStage() >= depot:getMaxBuildStage())
+end
+
+function test.stockpile_and_cage_sets_return_tables()
+    expect.eq('table', type(plugin_stocks.get_stockpile_item_ids()))
+    expect.eq('table', type(plugin_stocks.get_caged_unit_ids()))
+end
+
+function test.flag_summary_covers_all_flags()
+    local cage_units = plugin_stocks.get_caged_unit_ids()
+    local ctx = {
+        sp_items=plugin_stocks.get_stockpile_item_ids(),
+        cage_units=cage_units,
+        has_cages=next(cage_units) ~= nil,
+    }
+    for _, item in ipairs(df.global.world.items.other.IN_PLAY) do
+        local summary, container = plugin_stocks.get_flag_summary(item, ctx)
+        expect.eq('table', type(summary))
+        expect.true_(container ~= nil)
+        for _, spec in ipairs(plugin_stocks.FLAG_SPECS) do
+            expect.eq('boolean', type(summary[spec.id]),
+                ('missing flag %q'):format(spec.id))
+        end
+    end
+end
+
+function test.is_marked_for_trade_returns_boolean()
+    for _, item in ipairs(df.global.world.items.other.IN_PLAY) do
+        expect.eq('boolean', type(plugin_stocks.is_marked_for_trade(item)))
+    end
+end

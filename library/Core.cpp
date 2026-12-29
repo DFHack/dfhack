@@ -57,6 +57,7 @@ distribution.
 #include "modules/Textures.h"
 #include "modules/World.h"
 
+#include "df/d_init.h"
 #include "df/enabler.h"
 #include "df/gamest.h"
 #include "df/global_objects.h"
@@ -1705,6 +1706,11 @@ void Core::onUpdate(color_ostream &out)
     // the async_loop iteration where the next tick-budget check will see it
     if (maxfps_override.load(std::memory_order_relaxed) && df::global::enabler)
         df::global::enabler->flag.bits.maxfps = true;
+
+    // DF's threaded line-of-sight code may crash or corrupt data. clear this every
+    // frame, since DF's settings screen and its low-FPS prompt can turn it back on
+    if (block_multithreading.load(std::memory_order_relaxed) && df::global::d_init)
+        df::global::d_init->feature.flags.clear(df::d_init_flags4::MULTITHREADING);
 }
 
 static void getFilesWithPrefixAndSuffix(const std::filesystem::path& folder, const std::string& prefix, const std::string& suffix, std::vector<std::filesystem::path>& result) {
@@ -2055,6 +2061,14 @@ void Core::setMaxfpsOverride(bool value) {
 
 bool Core::getMaxfpsOverride() {
     return maxfps_override.load();
+}
+
+void Core::setBlockMultithreading(bool value) {
+    block_multithreading.exchange(value);
+}
+
+bool Core::getBlockMultithreading() {
+    return block_multithreading.load();
 }
 
 void Core::setArmokTools(const std::vector<std::string> &tool_names) {

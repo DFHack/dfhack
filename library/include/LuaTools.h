@@ -328,6 +328,11 @@ namespace DFHack::Lua {
     inline void Push(lua_State *state, bool value) {
         lua_pushboolean(state, value);
     }
+    // without this, an enum_field converts to its enum and then to bool
+    template<class ET, class IT>
+    inline void Push(lua_State *state, df::enum_field<ET, IT> value) {
+        lua_pushinteger(state, value.value);
+    }
 
     template<typename T> concept lua_string = (std::convertible_to<T, std::string_view>);
 

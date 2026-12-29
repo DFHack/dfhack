@@ -10,6 +10,8 @@
 #include "LuaTools.h"
 #include "LuaWrapper.h"
 
+#include "df/specific_ref_type.h"
+
 #include <gtest/gtest.h>
 #include <lualib.h>
 
@@ -71,4 +73,25 @@ TEST_F(LuaPushTest, PushVectorPointer)
     lua_geti(L, -1, 1);
     EXPECT_EQ(42, lua_tointeger(L, -1));
     lua_pop(L, 1);
+}
+
+// Regression test for https://github.com/DFHack/dfhack/issues/5341
+TEST_F(LuaPushTest, PushEnumField)
+{
+    // an enum_field with no Push overload of its own converted to its enum
+    // and then to bool, so e.g. specific_ref::type arrived in Lua as true
+    df::enum_field<df::specific_ref_type, int32_t> type = df::specific_ref_type::ITEM_GENERAL;
+
+    DFHack::Lua::Push(L, type);
+    ASSERT_EQ(LUA_TNUMBER, lua_type(L, -1));
+    EXPECT_EQ(lua_Integer(df::specific_ref_type::ITEM_GENERAL), lua_tointeger(L, -1));
+    lua_pop(L, 1);
+
+    // the same through TableInsert, the way getOuterContainerRef returns it
+    lua_newtable(L);
+    DFHack::Lua::TableInsert(L, "type", type);
+    lua_getfield(L, -1, "type");
+    ASSERT_EQ(LUA_TNUMBER, lua_type(L, -1));
+    EXPECT_EQ(lua_Integer(df::specific_ref_type::ITEM_GENERAL), lua_tointeger(L, -1));
+    lua_pop(L, 2);
 }

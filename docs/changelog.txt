@@ -68,6 +68,7 @@ Template for new versions:
 - `edgescroll`: the map now stops at the same places as when it is scrolled with the keyboard, also without graphics
 - `buildingplan`: no longer tries to save its quick filters on loading an arena
 - ``dfhack.items.getOuterContainerRef`` and ``dfhack.units.getOuterContainerRef``: the ``type`` field is now the ``df.specific_ref_type`` value instead of ``true``
+- `xlsxreader`: updated the bundled expat XML parser from 2.6.4 to 2.11.0, which includes fixes for security issues that a crafted ``.xlsx`` file could trigger (issue #6025)
 
 ## Misc Improvements
 

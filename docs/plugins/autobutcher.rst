@@ -13,7 +13,7 @@ Automation -> Autostart tab.
 Units are protected from being automatically butchered if they are:
 
 * Untamed
-* Named or nicknamed
+* Named, nicknamed, or given a custom profession
 * Caged, if and only if the cage is in a zone (to protect zoos)
 * On a restraint
 * Trained for war or hunting

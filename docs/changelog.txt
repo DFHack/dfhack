@@ -67,6 +67,7 @@ Template for new versions:
 - Core: fixed a hang when specifying DFHack commands on the DF command line (e.g. ``"Dwarf Fortress.exe" +load-save region1``)
 - `edgescroll`: the map now stops at the same places as when it is scrolled with the keyboard, also without graphics
 - `buildingplan`: no longer tries to save its quick filters on loading an arena
+- `autobutcher`: animals with a custom profession (the second text box when renaming a unit) are now protected from slaughter, like named and nicknamed ones (issue #5433)
 - ``dfhack.items.getOuterContainerRef`` and ``dfhack.units.getOuterContainerRef``: the ``type`` field is now the ``df.specific_ref_type`` value instead of ``true``
 
 ## Misc Improvements

@@ -673,7 +673,8 @@ static bool isProtectedUnit(df::unit *unit) {
         || (unit->pregnancy_timer != 0) // do not butcher pregnant animals (which includes brooding female egglayers)
         || Units::isAvailableForAdoption(unit)
         || unit->name.has_name
-        || !unit->name.nickname.empty();
+        || !unit->name.nickname.empty()
+        || !unit->custom_profession.empty();
 }
 
 static void autobutcher_cycle(color_ostream &out) {

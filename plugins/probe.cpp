@@ -240,6 +240,7 @@ static command_result df_probe(color_ostream &out, vector<string> & parameters) 
     PRINT_FLAG( des, outside );
     PRINT_FLAG( des, subterranean );
     PRINT_FLAG( des, water_table );
+    PRINT_FLAG( occ, heavy_aquifer );
     PRINT_FLAG( des, rained );
     PRINT_FLAG( occ, monster_lair);
     out.print("{:<16} = {}\n", "fog_of_war", fog_of_war);

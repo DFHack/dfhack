@@ -390,12 +390,17 @@ bi-directional mapping between key strings and values, and
 also map ``_first_item`` and ``_last_item`` to the min and
 max values.
 
-Struct and class types with an instance-vector attribute in the XML also support:
+Struct and class types with an instance-vector or instance-list attribute in the
+XML also support:
 
 * ``type.find(key)``
 
-  Returns an object from the instance vector that matches the key, where the
-  field is determined by the 'key-field' specified in the XML.
+  Returns an object from the instance vector or list that matches the key, where
+  the field is determined by the 'key-field' specified in the XML. Types with an
+  instance-list (e.g. ``df.job``) are searched one by one, so avoid calling this in
+  a loop over many keys.
+
+Types with an instance-vector attribute also support:
 
 * ``type.get_vector()``
 

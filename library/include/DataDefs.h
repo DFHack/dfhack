@@ -637,6 +637,13 @@ namespace df
     template<class T>
     struct bitfield_traits {};
 
+    // bitfield_traits<T> has members only for generated bitfield types
+    template<class T>
+    concept df_bitfield = requires { typename bitfield_traits<T>::base_type; };
+
+    template<df_bitfield T>
+    inline bool operator== (const T &a, const T &b) { return a.whole == b.whole; }
+
     template<class EnumType, class IntType = int32_t>
     struct enum_field {
         IntType value;

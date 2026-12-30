@@ -374,10 +374,6 @@ namespace DFHack
         template<typename T>
         concept fs_path = std::is_same_v<T, std::filesystem::path>;
 
-        // df::bitfield_traits<T> exists only for generated bitfield types
-        template<typename T>
-        concept df_bitfield = requires { typename df::bitfield_traits<T>::base_type; };
-
         // generated compound types (struct/union/class) carry a static
         // _identity member
         template<typename T>
@@ -581,7 +577,7 @@ namespace DFHack
                 return base_tag<typename T::df_identity_base>{};
             else if constexpr (std::is_enum_v<T> || is_enum_field<T>::value)
                 return base_tag<enum_identity>{};
-            else if constexpr (df_bitfield<T>)
+            else if constexpr (df::df_bitfield<T>)
                 return base_tag<bitfield_identity>{};
             else if constexpr (has_identity_member<T>) {
                 if constexpr (std::is_union_v<T>)

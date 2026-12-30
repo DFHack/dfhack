@@ -507,8 +507,9 @@ bool Console::init(bool)
             FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
         d->console_in = CreateFileA("CONIN$", GENERIC_READ | GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-        // fix up the standard handles to match, so anything else that uses
-        // them also reaches the real console
+        // fix up the standard handles to match, so anything else in this process
+        // that uses them also reaches the real console. Programs started with
+        // system() do not: these handles are not inheritable.
         SetStdHandle(STD_OUTPUT_HANDLE, d->console_out);
         SetStdHandle(STD_ERROR_HANDLE, d->console_out);
         SetStdHandle(STD_INPUT_HANDLE, d->console_in);

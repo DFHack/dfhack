@@ -108,8 +108,9 @@ static bool update_mouse_pos() {
     // Queued callback complete, save the results and enqueue again
     state = queued;
     queued = {};
-    DFHack::runOnRenderThread(render_thread_cb);
+    // Set this first: the callback clears it, and can run right away
     callback_queued.store(true);
+    DFHack::runOnRenderThread(render_thread_cb);
     return true;
 }
 

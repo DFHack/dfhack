@@ -161,6 +161,13 @@ the game. The ``+`` at the front of the path means to search that directory
 first, before any other script directory (like :file:`hack/scripts` or other
 versions of your mod in the DF mod folders).
 
+Help text does not update right away. DFHack caches it for `help`, `ls`,
+`gui/launcher`, and ``dfhack.script_help()``, and only reads it again when a
+world is loaded. If you add a script or change its help text while the game is
+running, refresh the cache with this command::
+
+    :lua require('helpdb').refresh()
+
 The structure of the game
 -------------------------
 

@@ -73,6 +73,7 @@ Template for new versions:
 
 ## Documentation
 - Lua API: the persisted-state example skips the arena by checking ``dfhack.world.isFortressMode()`` instead of ``df.global.gamemode``
+- `modding-guide`: explain how to refresh the cached help text after adding a script or changing its help during play (issue #2789)
 
 ## API
 - ``Lua::Push``: ``df::enum_field`` values are now pushed as integers instead of booleans

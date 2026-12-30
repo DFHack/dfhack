@@ -157,9 +157,24 @@ namespace DFHack
             GetConsoleScreenBufferInfo(console_out, &inf);
             return (size_t)inf.dwSize.Y;
         }
+        /// Clear the console, along with its scrollback
         void clear()
         {
-            system("cls");
+            // Windows Terminal keeps its own scrollback, which only the ANSI sequence clears
+            DWORD mode = 0;
+            GetConsoleMode(console_out, &mode);
+            SetConsoleMode(console_out, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+            print("\033[2J\033[3J");
+            SetConsoleMode(console_out, mode);
+
+            // Wine prints the ANSI sequence as text, so blank the whole buffer as well
+            CONSOLE_SCREEN_BUFFER_INFO inf = { 0 };
+            GetConsoleScreenBufferInfo(console_out, &inf);
+            DWORD size = inf.dwSize.X * inf.dwSize.Y;
+            DWORD count = 0;
+            FillConsoleOutputCharacterA(console_out, ' ', size, {0, 0}, &count);
+            FillConsoleOutputAttribute(console_out, default_attributes, size, {0, 0}, &count);
+            gotoxy(1, 1);
         }
         void clearline()
         {
@@ -493,7 +508,7 @@ bool Console::init(bool)
         d->console_in = CreateFileA("CONIN$", GENERIC_READ | GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
         // fix up the standard handles to match, so anything else that uses
-        // them (e.g. system("cls") below) also reaches the real console
+        // them also reaches the real console
         SetStdHandle(STD_OUTPUT_HANDLE, d->console_out);
         SetStdHandle(STD_ERROR_HANDLE, d->console_out);
         SetStdHandle(STD_INPUT_HANDLE, d->console_in);
@@ -533,10 +548,6 @@ bool Console::init(bool)
 
     // make our own weird streams so our IO isn't redirected
     std::cin.tie(this);
-    if (d->console_owned)
-    {
-        clear();
-    }
     inited = true;
     // DOESN'T WORK - locks up DF!
     // ForceForegroundWindow(d->MainWindow);

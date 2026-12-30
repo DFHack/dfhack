@@ -68,6 +68,7 @@ Template for new versions:
 - `edgescroll`: the map now stops at the same places as when it is scrolled with the keyboard, also without graphics
 - `buildingplan`: no longer tries to save its quick filters on loading an arena
 - Core: JSON written from Lua (``dfhack.persistent.saveWorldData``/``saveSiteData``, ``json.encode``, config files) now always writes numbers with ``.`` as the decimal point; with a system locale such as Ukrainian or German, numbers like ``0.5`` were written as ``0,5``, so saved data could no longer be read, or read back wrong in a list (issue #6081)
+- Core: ``clear`` and ``cls`` clear the Windows console again (issue #6101)
 - ``dfhack.items.getOuterContainerRef`` and ``dfhack.units.getOuterContainerRef``: the ``type`` field is now the ``df.specific_ref_type`` value instead of ``true``
 
 ## Misc Improvements

@@ -70,6 +70,7 @@ Template for new versions:
 - ``dfhack.items.getOuterContainerRef`` and ``dfhack.units.getOuterContainerRef``: the ``type`` field is now the ``df.specific_ref_type`` value instead of ``true``
 
 ## Misc Improvements
+- `buildingplan`: the "make top priority" button on planned buildings is now called "prioritize materials", since `prioritize` has a "Make top priority" toggle that does something else
 
 ## Documentation
 - Lua API: the persisted-state example skips the arena by checking ``dfhack.world.isFortressMode()`` instead of ``df.global.gamemode``

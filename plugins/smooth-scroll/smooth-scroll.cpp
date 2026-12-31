@@ -8,10 +8,10 @@
 // as it does without this plugin. If that moves it along x only, say, a scroll along y goes on.
 //
 // A picture that is shifted to the left or up leaves a gap on the right or at the bottom. So this plugin has
-// DF make its viewports one column and one row larger than fit in the window, for as long as it is
-// enabled in fort mode: the extra tiles. DF fills and draws those as it does all others, so everything in them is
-// right. DF makes its viewports as large as its window when that or the zoom changes, so we tell it
-// then that its window is one tile larger. The memory of the viewports stays DF's.
+// DF make its viewports two columns and three rows larger than fit in the window, for as long as it is
+// enabled in fort mode: the extra tiles. DF fills and draws those as it does all others, so everything in the ones
+// that show is right. DF makes its viewports as large as its window when that or the zoom changes, so we tell it
+// then that its window is that much larger. The memory of the viewports stays DF's.
 //
 // scroll.h explains these words (virtual camera, fill, shift and so on) and has the logic.
 //
@@ -25,7 +25,7 @@
 //   update_full_viewport  DF draws them, shifted
 //   update_all hook       puts DF's origin back, and DF draws the interface
 // And when DF makes its viewports, because of a zoom, a new window size, or this plugin turning on or off:
-//   set_viewport_zoom_factor           DF calls this just before: makes its window one tile larger
+//   set_viewport_zoom_factor           DF calls this just before: makes its window larger
 //   resize, grid_resize, zoom          DF makes them in these, or else in its main loop, which then calls
 //   tidy_tile_cache                    this: the first to run after that puts the size of the window back
 // The logic, feed and render hooks run on the simulation thread, the rest on DF's main thread,
@@ -128,7 +128,7 @@ uint32_t frame_ms = 0; // when the virtual camera last moved on
 DFHack::Coord2d<int32_t> shift(0, 0);
 // Whether DF's viewports have the extra tiles, or get them now.
 std::atomic<bool> has_extra_tiles = false;
-// The size of DF's window in pixels, while DF takes it to be one tile larger.
+// The size of DF's window in pixels, while DF takes it to be larger.
 std::optional<DFHack::Coord2d<int32_t>> window_px;
 // The origin as DF set it, while the renderer has the shifted one; empty when it is not shifted.
 std::optional<DFHack::Coord2d<int32_t>> df_origin;
@@ -156,7 +156,7 @@ df::coord2d map_size() { return df::coord2d(world->map.x_count, world->map.y_cou
 // How many tiles DF's viewports have without the extra tiles; only for viewports that have them. Not from the main
 // viewport: that can already be without them (without_extra_tiles).
 df::coord2d dim_without_extra_tiles() {
-    return df::coord2d(gps->lower_viewport[0]->dim_x - 1, gps->lower_viewport[0]->dim_y - 1);
+    return df::coord2d(gps->lower_viewport[0]->dim_x, gps->lower_viewport[0]->dim_y) - smooth_scroll::extra_tiles;
 }
 
 // Puts the size of DF's window back, once DF made its viewports. Call with mtx held.
@@ -178,7 +178,7 @@ void restore_window_px() {
     }
 }
 
-// Makes DF take its window to be one tile larger, just before it makes its viewports. Call with mtx held.
+// Makes DF take its window to be larger by the extra tiles, just before it makes its viewports. Call with mtx held.
 void add_extra_tiles(int32_t viewport_zoom_factor) {
     restore_window_px(); // DF can make its viewports twice in a row
     shift = {0, 0}; // for the next fill to decide: the new viewports are empty
@@ -186,8 +186,9 @@ void add_extra_tiles(int32_t viewport_zoom_factor) {
     if (!has_extra_tiles)
         return;
     window_px.emplace(gps->screen_pixel_x, gps->screen_pixel_y);
-    gps->screen_pixel_x += viewport_zoom_factor / 4; // the size of a tile, as DF rounds it here
-    gps->screen_pixel_y += viewport_zoom_factor / 4;
+    const int32_t tile_px = viewport_zoom_factor / 4; // as DF rounds it here
+    gps->screen_pixel_x += smooth_scroll::extra_tiles.x * tile_px;
+    gps->screen_pixel_y += smooth_scroll::extra_tiles.y * tile_px;
 }
 
 // Call often: DF does not tell when it has made its viewports. Puts the size of DF's window back then. And if the viewports
@@ -405,8 +406,8 @@ public:
         while (!main_thread_waits())
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         main = gps->main_viewport;
-        --main->dim_x;
-        --main->dim_y;
+        main->dim_x -= smooth_scroll::extra_tiles.x;
+        main->dim_y -= smooth_scroll::extra_tiles.y;
     }
     ~without_extra_tiles() {
         if (!main)
@@ -420,16 +421,18 @@ public:
 };
 
 // Whether these keys only repeat a scroll that goes on. DF's own move is undone then, so the size of the viewport does not
-// matter, and waiting for the main thread at each repeat would slow the game down. At the last column or row it does
-// matter: DF would stop a tile too early there, and that would end the scroll. With the middle of the view before the first
-// column or row it does too: DF puts the camera back on the map, and would do so a tile too far off. And with a mouse
-// button or another key: DF can center a place for a click or a hotkey, and keeps the middle of the view for a zoom.
+// matter, and waiting for the main thread at each repeat would slow the game down. At the last columns or rows it does
+// matter: DF would stop one or two tiles too early there, and that would end the scroll. With the middle of the view on
+// the first column or row, or before it, it does too: DF would move the camera one or two tiles too far off the map.
+// And with a mouse button or another key: DF can center a place for a click or a hotkey, and keeps the middle of the view
+// for a zoom.
 bool only_repeats_scroll(const std::set<df::interface_key> &keys) {
     if (enabler->mouse_lbut || enabler->mouse_rbut)
         return false;
     const df::coord2d dim = dim_without_extra_tiles();
     const df::coord2d middle = df_camera_now() + df::coord2d(dim.x / 2, dim.y / 2);
-    if (middle.x < 0 || middle.y < 0 || middle.x >= world->map.x_count - 1 || middle.y >= world->map.y_count - 1)
+    if (middle.x <= 0 || middle.y <= 0 || middle.x >= world->map.x_count - smooth_scroll::extra_tiles.x ||
+            middle.y >= world->map.y_count - smooth_scroll::extra_tiles.y)
         return false;
     std::lock_guard<std::mutex> lock(key_mtx);
     return !keys.empty() && std::all_of(keys.begin(), keys.end(), [](df::interface_key key) {
@@ -445,13 +448,13 @@ bool clicked_extra_tile() {
     if (!enabler->mouse_lbut && !enabler->mouse_rbut)
         return false;
     const int32_t tile_px = gps->viewport_zoom_factor / 4;
-    return gps->precise_mouse_x / tile_px >= gps->main_viewport->dim_x - 1 ||
-           gps->precise_mouse_y / tile_px >= gps->main_viewport->dim_y - 1;
+    return gps->precise_mouse_x / tile_px >= gps->main_viewport->dim_x - smooth_scroll::extra_tiles.x ||
+           gps->precise_mouse_y / tile_px >= gps->main_viewport->dim_y - smooth_scroll::extra_tiles.y;
 }
 
-// DF centers the unit or item that it follows at the end of each tick, for a viewport with the extra tiles. In some
-// sizes its camera then ends a tile too far left or up. This puts it where it is without the extra tiles. Call after a
-// tick. It only moves a camera that is where DF puts it.
+// DF centers the unit or item that it follows at the end of each tick, for a viewport with the extra tiles. Its
+// camera then ends one or two tiles too far left or up. This puts it where it is without the extra tiles. Call
+// after a tick. It only moves a camera that is where DF puts it.
 void center_followed() {
     if (!active())
         return;
@@ -466,16 +469,16 @@ void center_followed() {
     int32_t square_x = 0, square_y = 0;
     enabler->renderer->get_current_interface_tile_dims(&square_x, &square_y);
     const int32_t sheet = 46 * square_x / (gps->viewport_zoom_factor / 4);
-    const auto put_right = [](int32_t &camera, int32_t middle, int32_t dim, int32_t map_size) {
+    const auto put_right = [](int32_t &camera, int32_t middle, int32_t dim, int32_t extra, int32_t map_size) {
         if (camera == smooth_scroll::within_map(middle - dim / 2, dim, map_size))
-            camera = smooth_scroll::within_map(middle - (dim - 1) / 2, dim - 1, map_size);
+            camera = smooth_scroll::within_map(middle - (dim - extra) / 2, dim - extra, map_size);
     };
-    put_right(*window_x, place.x + sheet, gps->main_viewport->dim_x, world->map.x_count);
-    put_right(*window_y, place.y, gps->main_viewport->dim_y, world->map.y_count);
+    put_right(*window_x, place.x + sheet, gps->main_viewport->dim_x, smooth_scroll::extra_tiles.x, world->map.x_count);
+    put_right(*window_y, place.y, gps->main_viewport->dim_y, smooth_scroll::extra_tiles.y, world->map.y_count);
 }
 
-// DF shows the place of some announcements during a tick, for a viewport with the extra tiles. Its camera can then end up
-// to 10 tiles from where it is without them. This does the same moves again from the old camera, for the size without them.
+// DF shows the place of some announcements during a tick, for a viewport with the extra tiles. Its camera can then end
+// about 10 tiles from where it is without them. This does the same moves again from the old camera, for the size without them.
 // It only moves a camera that is where those moves put it with the extra tiles.
 void center_announced(df::coord2d old_df_camera, int32_t first_new_report) {
     const int32_t dim_x = gps->main_viewport->dim_x, dim_y = gps->main_viewport->dim_y;
@@ -485,8 +488,8 @@ void center_announced(df::coord2d old_df_camera, int32_t first_new_report) {
     const auto show = [&](df::coord place) {
         with_extra_tiles.x = smooth_scroll::camera_that_shows(place.x, with_extra_tiles.x, dim_x, map.x_count);
         with_extra_tiles.y = smooth_scroll::camera_that_shows(place.y, with_extra_tiles.y, dim_y, map.y_count);
-        without.x = smooth_scroll::camera_that_shows(place.x, without.x, dim_x - 1, map.x_count);
-        without.y = smooth_scroll::camera_that_shows(place.y, without.y, dim_y - 1, map.y_count);
+        without.x = smooth_scroll::camera_that_shows(place.x, without.x, dim_x - smooth_scroll::extra_tiles.x, map.x_count);
+        without.y = smooth_scroll::camera_that_shows(place.y, without.y, dim_y - smooth_scroll::extra_tiles.y, map.y_count);
         last_place = place;
     };
     for (const auto *report : world->status.reports)

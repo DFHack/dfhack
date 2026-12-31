@@ -38,13 +38,15 @@ struct cameras {
         const auto shift = virtual_camera.shift_px(zoom);
         const auto check = [&](int32_t shift_px, float pos, int32_t df_camera, int32_t window_px) {
             const int32_t tile_px = zoom / 4;                            // as DF rounds it for the number of tiles
-            const int32_t dim = (window_px + tile_px - 1) / tile_px + 1; // with the extra tile
+            const int32_t dim = (window_px + tile_px - 1) / tile_px + 1; // with the extra tile that shows
             assert(shift_px <= 0 && shift_px > -(zoom + 3) / 4);
             assert(shift_px + dim * zoom / 4 >= window_px);
             assert(std::fabs(float(shift_px) - (float(df_camera) - pos) * float(zoom) / 4) < 1.01f);
         };
         check(shift.x, virtual_camera.pos.x, df_x(), window_w);
         check(shift.y, virtual_camera.pos.y, df_y(), window_h);
+        // One extra tile shows, and the top of a wagon is drawn one column and two rows from the wagon's own tile.
+        assert(smooth_scroll::extra_tiles.x >= 1 + 1 && smooth_scroll::extra_tiles.y >= 1 + 2);
     }
 };
 

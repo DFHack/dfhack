@@ -14,13 +14,15 @@
 //   shift           how far from its normal place DF's picture is drawn, in whole pixels: less than a
 //                   tile, to the left and up, so never above 0
 //   fill            DF writes the graphics of the tiles that its camera sees to its arrays
-//   extra tile      DF's arrays have one column and one row more than fit in the window, so that there
-//                   is something to draw on the right and at the bottom when the picture is shifted
+//   extra tile      DF's arrays have two columns and three rows more than fit in the window. The first shows on
+//                   the right and at the bottom when the picture is shifted. The others never show, but DF only
+//                   draws the head of a giant on the tile above it if the giant's own tile is in its arrays.
+//                   What DF draws furthest from its own tile is the top of a wagon: one column and two rows away
 //   scroll          while a key is held: the virtual camera moves at a steady speed
 //   catch up        after that: the virtual camera moves on to the next whole tile and stops there
 //
 // For example, along x: in a scroll to the right the virtual camera is at 10.3, so DF's camera is at
-// 10. Say 20 tiles fit in the window. DF then fills tiles 10 to 30, and its picture is drawn 0.3 tiles to
+// 10. Say 20 tiles fit in the window. DF then fills tiles 10 to 31, and its picture is drawn 0.3 tiles to
 // the left. The player sees the last 0.7 of tile 10, tiles 11 to 29 and the first 0.3 of tile 30.
 //
 // In this file:
@@ -46,6 +48,9 @@ constexpr float default_speed = 12;
 // hitch (DF saving, a slow frame) that would be a jump of many tiles, so a frame counts for at most
 // this long: the virtual camera stands still with the game, then goes on from where it was.
 constexpr uint32_t max_frame_ms = 100;
+
+// How many columns (x) and rows (y) of extra tiles DF's arrays have.
+const df::coord2d extra_tiles(2, 3);
 
 enum direction { up, down, left, right };
 

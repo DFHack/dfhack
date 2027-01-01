@@ -118,6 +118,20 @@ void test_map_edge() {
     assert(target.x == -19 && s.virtual_x() == -19);
 }
 
+// A zoom or a new window size can put DF's limit one tile nearer while the virtual camera is on its way to the old one. It
+// then ends at the new limit, with the key still held or not.
+void test_nearer_limit() {
+    for (const float v : {0.0f, 0.025f}) {
+        cameras s;
+        s.jump_to(178, -7);
+        s.frame(0.025f, -0.025f, 20);
+        assert(near(s.virtual_camera.pos.x, 178.5f) && near(s.virtual_camera.pos.y, -7.5f));
+        for (int i = 0; i < 2; ++i)
+            s.virtual_camera.move({v, -v}, 50, df::coord2d(-12, -7), df::coord2d(178, 183));
+        assert(s.df_x() == 178 && s.df_y() == -7 && s.virtual_camera.is_at_target());
+    }
+}
+
 // When something else moves DF's camera along one axis, as edgescroll does every 100 ms, a scroll along the other goes on
 // from the part of a tile that it is at.
 void test_moved_along_other_axis() {
@@ -467,6 +481,7 @@ int main() {
     test_held_key_moves_the_map();
     test_turning_back();
     test_map_edge();
+    test_nearer_limit();
     test_moved_along_other_axis();
     test_big_step();
     test_random_scrolling();

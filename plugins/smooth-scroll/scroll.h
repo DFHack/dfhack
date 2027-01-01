@@ -212,14 +212,14 @@ struct virtual_camera {
     }
 
     // The new target along x or y. With a held key that is the next whole tile ahead of the virtual
-    // camera, once that has moved by step. Without one, the target stays where it is.
+    // camera, once that has moved by step. Without one, the target stays where it is, unless a zoom or
+    // a new window size has put DF's limit before it.
     static int32_t tile_ahead(float pos, float new_speed, float step, int32_t old_target,
                               int32_t min_df_camera, int32_t max_df_camera) {
-        if (new_speed == 0)
-            return old_target;
-        const float ahead = new_speed > 0 ? std::ceil(pos + step) : std::floor(pos - step);
+        const float ahead = new_speed > 0 ? std::ceil(pos + step) : new_speed < 0 ? std::floor(pos - step) : float(old_target);
         // A script may have put DF's camera past its limits; jumping back would leave a gap.
-        return std::clamp(int32_t(ahead), std::min(min_df_camera, old_target), std::max(max_df_camera, old_target));
+        return std::clamp(int32_t(ahead), std::min(min_df_camera, int32_t(std::ceil(pos))),
+                          std::max(max_df_camera, int32_t(std::floor(pos))));
     }
 
     // Puts the virtual camera at this place, without scrolling there.

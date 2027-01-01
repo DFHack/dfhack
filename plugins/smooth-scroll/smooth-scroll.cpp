@@ -543,8 +543,9 @@ struct map_screen_hook : df::viewscreen_dwarfmodest {
         INTERPOSE_NEXT(logic)();
     }
     DEFINE_VMETHOD_INTERPOSE(void, render, (uint32_t curtick)) {
-        finish_viewports();
-        if (active())
+        // After a zoom, DF's camera is for its next viewports, but the camera limits are for the old ones until DF has made
+        // them. DF does not draw this frame, so the virtual camera waits for the next one.
+        if (finish_viewports() && active())
             before_fill();
         mouse_on_map mouse; // after before_fill, which changes the shift
         drawing_map_screen = true;

@@ -55,6 +55,7 @@ Template for new versions:
 # Future
 
 ## New Tools
+- `smooth-scroll`: scroll the map smoothly while a camera key is held, instead of jumping several tiles at a time
 
 ## New Features
 

@@ -22,21 +22,23 @@
 //   feed hook             undoes DF's move of its camera for a held key and notes its direction
 //   render hook           moves the virtual camera on, and DF's camera with it; then DF fills the
 //                         viewports
+//   clean_cached_tile     DF makes its minimap next: until the map screen is drawn, its main viewport gets the size
+//                         without the extra tiles
 //   update_full_viewport  DF draws them, shifted
 //   update_all hook       puts DF's origin back, and DF draws the interface
 // And when DF makes its viewports, because of a zoom, a new window size, or this plugin turning on or off:
 //   set_viewport_zoom_factor           DF calls this just before: makes its window larger
 //   resize, grid_resize, zoom          DF makes them in these, or else in its main loop, which then calls
 //   tidy_tile_cache                    this: the first to run after that puts the size of the window back
-// The logic, feed and render hooks run on the simulation thread, the rest on DF's main thread,
-// which DFHack calls the render thread. During logic, feed and render the mouse is shifted too, so
+// The logic, feed and render hooks and clean_cached_tile run on the simulation thread, the rest on DF's
+// main thread, which DFHack calls the render thread. During logic, feed and render the mouse is shifted too, so
 // that DF and DFHack's overlays take it to be over the tile that is drawn under it.
 //
 // DF also uses the size of its main viewport to center a place and to stop at the ends of the map. With the extra
 // tiles its camera would end elsewhere, so in feed it gets the size without them where that matters
-// (without_extra_tiles), and after logic its camera is put right if it follows a unit (center_followed) or showed the
-// place of an announcement (center_announced). DFHack and its tools get the size without the extra tiles too
-// (window_dims), except while they draw on the map.
+// (without_extra_tiles), and in render while it makes its minimap (making_minimap). After logic its camera is put right
+// if it follows a unit (center_followed) or showed the place of an announcement (center_announced). DFHack and its tools
+// get the size without the extra tiles too (window_dims), except while they draw on the map.
 //
 // Other plugins that draw on the map only need to use the renderer's origin: it stays shifted from
 // the main viewport's draw until DF draws the interface, so whatever is placed from it in between
@@ -531,6 +533,10 @@ Gui::DwarfmodeDims window_dims() {
     return dims;
 }
 
+// From when DF starts to make its minimap until it has drawn the map screen: the box on the minimap is as large as DF's
+// main viewport.
+std::optional<without_extra_tiles> making_minimap;
+
 // Around the hooks of DFHack's overlays, which have priority 100.
 struct map_screen_hook : df::viewscreen_dwarfmodest {
     typedef df::viewscreen_dwarfmodest interpose_base;
@@ -622,9 +628,14 @@ struct dwarfmode_hook : df::viewscreen_dwarfmodest {
             center_followed();
     }
     DEFINE_VMETHOD_INTERPOSE(void, render, (uint32_t curtick)) {
+        const bool first_minimap = !game->minimap.texpos;
         INTERPOSE_NEXT(render)(curtick);
-        if (active())
-            after_fill();
+        making_minimap.reset();
+        if (!active())
+            return;
+        if (first_minimap) // DF did not clean its texture, so the box has the extra tiles
+            game->minimap.mustmake = 1;
+        after_fill();
     }
 };
 IMPLEMENT_VMETHOD_INTERPOSE(dwarfmode_hook, render);
@@ -709,6 +720,13 @@ struct renderer_hook : df::renderer_2d_base {
         making_viewports in_here;
         INTERPOSE_NEXT(zoom)(command);
     }
+    // DF cleans the texture of its minimap right before it makes the minimap again. The map is filled by then.
+    DEFINE_VMETHOD_INTERPOSE(void, clean_cached_tile,
+                             (int32_t texpos, float r, float g, float b, float br, float bg, float bb, uint32_t flag)) {
+        if (drawing_map_screen && texpos == game->minimap.texpos)
+            making_minimap.emplace(active());
+        INTERPOSE_NEXT(clean_cached_tile)(texpos, r, g, b, br, bg, bb, flag);
+    }
     DEFINE_VMETHOD_INTERPOSE(void, tidy_tile_cache, ()) {
         finish_viewports();
         INTERPOSE_NEXT(tidy_tile_cache)();
@@ -723,6 +741,7 @@ IMPLEMENT_VMETHOD_INTERPOSE(renderer_hook, resize);
 IMPLEMENT_VMETHOD_INTERPOSE(renderer_hook, grid_resize);
 IMPLEMENT_VMETHOD_INTERPOSE(renderer_hook, zoom);
 IMPLEMENT_VMETHOD_INTERPOSE(renderer_hook, tidy_tile_cache);
+IMPLEMENT_VMETHOD_INTERPOSE(renderer_hook, clean_cached_tile);
 
 template <class Function> Function sdl_function(const char *name) {
     return reinterpret_cast<Function>(LookupPlugin(DFSDL::obtain_library_handle(), name));
@@ -760,7 +779,8 @@ bool set_hooks(bool on) {
            INTERPOSE_HOOK(renderer_hook, resize).apply(on) &&
            INTERPOSE_HOOK(renderer_hook, grid_resize).apply(on) &&
            INTERPOSE_HOOK(renderer_hook, zoom).apply(on) &&
-           INTERPOSE_HOOK(renderer_hook, tidy_tile_cache).apply(on);
+           INTERPOSE_HOOK(renderer_hook, tidy_tile_cache).apply(on) &&
+           INTERPOSE_HOOK(renderer_hook, clean_cached_tile).apply(on);
 }
 
 command_result smooth_scroll_command(color_ostream &out, std::vector<std::string> &params) {

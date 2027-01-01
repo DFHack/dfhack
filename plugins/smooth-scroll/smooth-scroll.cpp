@@ -691,9 +691,7 @@ struct renderer_hook : df::renderer_2d_base {
         std::lock_guard<std::mutex> lock(mtx); // held while DF draws
         restore_df_origin(this); // only if update_all did not run since the last map draw
         const bool is_main = vp == gps->main_viewport;
-        const auto &lower = gps->lower_viewport;
-        const bool shows_map = is_main || std::find(std::begin(lower), std::end(lower), vp) != std::end(lower);
-        if (!active() || !shows_map || (shift.x == 0 && shift.y == 0))
+        if (!active() || (shift.x == 0 && shift.y == 0))
             return INTERPOSE_NEXT(update_full_viewport)(vp);
 
         shift_origin(this);

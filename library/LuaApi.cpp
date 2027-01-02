@@ -4032,6 +4032,20 @@ static int internal_getPreferredNumberFormat(lua_State *L) {
     return 1;
 }
 
+// Same text as Lua's tostring(number), but the decimal point is '.' in every locale: fmt ignores the locale.
+static int internal_numberToStringWithoutLocale(lua_State *L) {
+    if (lua_isinteger(L, 1)) {
+        Lua::Push(L, fmt::format("{}", lua_tointeger(L, 1)));
+        return 1;
+    }
+    string text = fmt::format("{:.14g}", luaL_checknumber(L, 1));
+    // like tostring, write a whole float as "5.0", so it is read back as a float
+    if (text.find_first_not_of("-0123456789") == string::npos)
+        text += ".0";
+    Lua::Push(L, text);
+    return 1;
+}
+
 static const LuaWrapper::FunctionReg dfhack_internal_module[] = {
     WRAP(getImageBase),
     WRAP(getRebaseDelta),
@@ -4786,6 +4800,7 @@ static const luaL_Reg dfhack_internal_funcs[] = {
     { "setArmokTools", internal_setArmokTools },
     { "getPerfCounters", internal_getPerfCounters },
     { "getPreferredNumberFormat", internal_getPreferredNumberFormat },
+    { "numberToStringWithoutLocale", internal_numberToStringWithoutLocale },
     { "getClipboardTextCp437Multiline", internal_getClipboardTextCp437Multiline },
     { NULL, NULL }
 };

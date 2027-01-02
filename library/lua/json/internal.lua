@@ -1467,7 +1467,7 @@ local function object_or_array(self, T, etc)
       -- Throw numeric keys in there as strings
       --
       for _, number_key in ipairs(number_keys) do
-         local string_key = tostring(number_key)
+         local string_key = dfhack.internal.numberToStringWithoutLocale(number_key)
          if map[string_key] == nil then
             table.insert(string_keys , string_key)
             map[string_key] = T[number_key]
@@ -1538,7 +1538,8 @@ local function encode_value(self, value, parents, etc, options, indent, for_key)
          --
          return "-1e+9999"
       else
-         return tostring(value)
+         -- not tostring: it uses the system's decimal point (e.g. "0,5" in German)
+         return dfhack.internal.numberToStringWithoutLocale(value)
       end
 
    elseif type(value) == 'boolean' then

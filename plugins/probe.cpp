@@ -12,6 +12,7 @@
 #include "modules/Maps.h"
 #include "modules/Materials.h"
 
+#include "df/biome_type.h"
 #include "df/block_square_event_grassst.h"
 #include "df/block_square_event_world_constructionst.h"
 #include "df/building.h"
@@ -171,6 +172,7 @@ static command_result df_probe(color_ostream &out, vector<string> & parameters) 
 
     // biome, geolayer
     out << "biome: " << des.bits.biome << " (" <<
+        ENUM_KEY_STR(biome_type, Maps::getBiomeType(bx, by)) << ", " <<
         "region id=" << biome->region_id << ", " <<
         surroundings[surr] << ", " <<
         "savagery " << biome->savagery << ", " <<

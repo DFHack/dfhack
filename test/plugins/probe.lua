@@ -58,6 +58,14 @@ function test.probe_reports_correct_block()
     expect.eq(block.global_feature, global_idx)
 end
 
+function test.probe_reports_biome_type()
+    local pos = any_map_pos()
+    set_cursor(pos)
+    local output = dfhack.run_command_silent('probe')
+    local biome_type = dfhack.maps.getBiomeType(dfhack.maps.getTileBiomeRgn(pos))
+    expect.eq(df.biome_type[biome_type], output:match('biome: %d+ %(([%u_]+), '))
+end
+
 function test.cprobe_requires_unit()
     set_cursor(xyz2pos(-30000, -30000, -30000))
     local output = dfhack.run_command_silent('cprobe')

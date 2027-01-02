@@ -124,7 +124,7 @@ int Kitchen::findExclusion(df::kitchen_exc_type type,
             plotinfo->kitchen.item_subtypes[i] == item_subtype &&
             plotinfo->kitchen.mat_types[i] == mat_type &&
             plotinfo->kitchen.mat_indices[i] == mat_index &&
-            plotinfo->kitchen.exc_types[i].whole == type.whole)
+            plotinfo->kitchen.exc_types[i] == type)
         {
             return int(i);
         }

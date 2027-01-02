@@ -845,7 +845,7 @@ public:
 
             for (auto& m : all_materials)
             {
-                if (o->material_category.whole == m.job_material.whole)
+                if (o->material_category == m.job_material)
                 {
                     supply[m] -= o->amount_left;
                     TRACE(cycle).print("tailor: supply of {} reduced by {} due to being required for an existing order\n",
@@ -1037,7 +1037,7 @@ public:
                 order->mat_type == -1 &&
                 order->mat_index == -1 &&
                 order->specdata.race == hfid &&
-                order->material_category.whole == mcat.whole &&
+                order->material_category == mcat &&
                 order->frequency == df::workquota_frequency_type::OneTime &&
                 order->reaction_name == custom_reaction &&
                 order->amount_left > 0;

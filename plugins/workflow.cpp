@@ -739,7 +739,7 @@ static ItemConstraint *get_constraint(color_ostream &out, const std::string &str
         ItemConstraint *ct = constraints[i];
         if (ct->is_craft == is_craft &&
             ct->item == item && ct->material == material &&
-            ct->mat_mask.whole == mat_mask.whole &&
+            ct->mat_mask == mat_mask &&
             ct->min_quality == minqual &&
             ct->is_local == is_local)
             return ct;

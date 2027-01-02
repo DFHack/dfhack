@@ -573,7 +573,7 @@ static void manageJobCompletedEvent(color_ostream& out) {
              */
             auto seenJob = seenIt->second.get();
             // The key here is to strategically check the most important bits to reduce churn.
-            if (seenJob->flags.whole != job.flags.whole
+            if (seenJob->flags != job.flags
                     || (seenJob->items.size() != job.items.size())
                     || (seenJob->general_refs.size() != job.general_refs.size())) {
                 seenIt->second = Job::JobUniquePtr(Job::cloneJobStruct(&job, true));

@@ -81,3 +81,30 @@ function test.unrecognized_command()
     expect.error_match('unrecognized command', function()
         parse{'bogus'} end)
 end
+
+-- the second text box when renaming an animal sets its custom profession (#5433)
+function test.custom_profession_protects()
+    local race, active = 0, df.global.world.units.active
+    local function count_protected()
+        for _, entry in ipairs(autobutcher.autobutcher_getWatchList()) do
+            if entry.id == race then return entry.ma_protected end
+        end
+    end
+    dfhack.with_temp_object(df.unit:new(), function(unit)
+        unit.race = race
+        unit.civ_id = df.global.plotinfo.civ_id
+        unit.flags1.tame = true
+        unit.training_level = df.animal_training_level.Domesticated
+        unit.pos = xyz2pos(0, 0, 0)
+        autobutcher.autobutcher_setWatchListRace(race, 0, 0, 0, 0, false)
+        dfhack.with_finalize(function()
+            active:erase(#active - 1)
+            autobutcher.autobutcher_removeFromWatchList(race)
+        end, function()
+            active:insert('#', unit)
+            local before = count_protected()
+            unit.custom_profession = 'Rex'
+            expect.eq(before + 1, count_protected())
+        end)
+    end)
+end

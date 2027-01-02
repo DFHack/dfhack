@@ -59,6 +59,7 @@ Template for new versions:
 ## New Features
 
 ## Fixes
+- Core: the ``RunLua`` remote call now accepts modules named ``*.rpc`` and ``*-rpc``, as its error message says, and no longer accepts other three-letter endings such as ``*.foo`` (issue #6089)
 - `autolabor`: no longer crashes DF on a make job whose workshop is gone or that has no job items
 - `autochop`: clearing one burrow's settings no longer makes later burrows read or overwrite each other's settings (issue #5368)
 - `autochop`: burrow settings that older versions mixed up are repaired when the fort loads, so each burrow chops by the settings shown for it (issue #5368)

@@ -787,7 +787,7 @@ int CoreService::doRunLuaFunction(lua_State *L)
     {
         if (module.substr(0,4) == "rpc.")
             valid = true;
-        else if ((module[len-4] == '.' || module[len-4] == '-') && module.substr(len-3) != "rpc")
+        else if ((module[len-4] == '.' || module[len-4] == '-') && module.substr(len-3) == "rpc")
             valid = true;
     }
 

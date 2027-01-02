@@ -3813,6 +3813,12 @@ For the internal preference values, be aware that setting the values via these
 functions will not persist the choice across program invocations. You must set
 preferences via the `control-panel` or `gui/control-panel` interfaces for that.
 
+* ``dfhack.internal.numberToStringWithoutLocale(number)``
+
+  Returns the same text as ``tostring(number)``, but always with ``.`` as the
+  decimal point. ``tostring`` uses the decimal point of the system locale (e.g.,
+  ``0,5`` on German systems).
+
 .. _lua-core-context:
 
 Core interpreter context

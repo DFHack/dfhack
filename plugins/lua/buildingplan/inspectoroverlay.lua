@@ -90,7 +90,7 @@ function InspectorOverlay:init()
         },
         widgets.HotkeyLabel{
             frame={t=12, l=0},
-            label='make top priority',
+            label='prioritize materials',
             key='CUSTOM_CTRL_T',
             on_activate=self:callback('make_top_priority'),
         },

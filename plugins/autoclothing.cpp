@@ -92,7 +92,7 @@ struct ClothingRequirement {
         return b.jobType == this->jobType
             && b.itemType == this->itemType
             && b.item_subtype == this->item_subtype
-            && b.material_category.whole == this->material_category.whole;
+            && b.material_category == this->material_category;
     }
 
     string Serialize() {
